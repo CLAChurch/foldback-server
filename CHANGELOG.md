@@ -3,6 +3,7 @@
 ## 0.4.2 — Planning Center countdown fix
 
 - Recover planned durations from the plan item and selected service offset when Planning Center returns a zero-filled item-time length. This corrects item remaining time, time available and projected finish while retaining intentional zero-length items.
+- Add an authenticated **Check for updates** button to the control panel. It shows the installed version, the newest available app package and the appliance console command.
 
 ## 0.4.1 — PCO recovery fix
 

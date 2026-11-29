@@ -2,6 +2,8 @@ Development preview of Foldback Server. See the README and changelog for impleme
 
 This release corrects countdowns when Planning Center returns zero-filled timing records for items with a planned duration. The current and upcoming item lengths, time available, and projected finish use the recovered durations.
 
+Open **Updates** in the producer panel to check GitHub for a newer application package and see the install command.
+
 Select a service type, plan and specific service time. The server follows PCO item advances, skips and backtracking; refreshes running-order edits, per-service lengths and names; preserves original starts through restarts; and marks last-known data stale while reconnecting. It never advances or writes a PCO service.
 
 **Real church-account/campus validation remains required. ProPresenter playback integration is still unfinished.** Automated checks and browser testing use invented API fixtures.

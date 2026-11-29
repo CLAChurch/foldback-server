@@ -54,6 +54,65 @@ test('first setup, password protection, CSRF rejection, logout and login', async
   assert.equal(login.status, 200); assert.match(login.cookie, /HttpOnly/); assert.match(login.cookie, /SameSite=Strict/);
 });
 
+test('authenticated producers can check for published application updates without changing state', async t => {
+  const installedVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
+  const [major, minor, patch] = installedVersion.split('.').map(Number);
+  const available = `${major}.${minor}.${patch + 2}`;
+  const release = (version, overrides = {}) => ({
+    tag_name: `v${version}`, draft: false, prerelease: true,
+    assets: ['update.json', `foldback-server-${version}-update.tar.gz`].map(name => ({ name, state: 'uploaded' })),
+    ...overrides,
+  });
+  let calls = 0;
+  const { send, auth, directory } = await setup(t, { updateFetch: async (url, options) => {
+    calls++;
+    assert.equal(url, 'https://api.github.com/repos/CLAChurch/foldback-server/releases?per_page=30');
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.Authorization, undefined);
+    return Response.json([
+      release(`${major + 1}.0.0`, { draft: true }),
+      release(`${major}.${minor + 1}.0`, { assets: [] }),
+      release(installedVersion), release(available), release(`${major}.${minor}.${patch + 1}`),
+    ]);
+  } });
+  const path = '/api/updates/check';
+  assert.equal((await send(path, {})).status, 401);
+  const cookie = await auth();
+  assert.equal((await send(path, {}, cookie, { Origin: 'https://foreign.example' })).status, 403);
+  assert.equal(calls, 0);
+  const saved = readFileSync(join(directory, 'state.json'), 'utf8');
+  const { status, body } = await send(path, {}, cookie);
+  assert.equal(status, 200);
+  assert.deepEqual(body, {
+    installedVersion, update: {
+      tag: `v${available}`, prerelease: true,
+      url: `https://github.com/CLAChurch/foldback-server/releases/tag/v${available}`,
+      command: `sudo foldback-update --repository CLAChurch/foldback-server --install v${available}`,
+    },
+  });
+  assert.deepEqual((await send(path, {}, cookie)).body, body);
+  assert.equal(calls, 1);
+  assert.equal(readFileSync(join(directory, 'state.json'), 'utf8'), saved);
+});
+
+test('update check handles an unavailable GitHub and shows when no newer package exists', async t => {
+  let offline = true;
+  const { send, auth } = await setup(t, { updateFetch: async () => {
+    if (offline) throw new Error('internal network detail');
+    return Response.json([]);
+  } });
+  const cookie = await auth();
+  const path = '/api/updates/check';
+  const failed = await send(path, {}, cookie);
+  assert.equal(failed.status, 502);
+  assert.match(failed.body.error, /Could not check GitHub/);
+  assert.ok(!failed.body.error.includes('internal network detail'));
+  offline = false;
+  const recovered = await send(path, {}, cookie);
+  assert.equal(recovered.status, 200);
+  assert.equal(recovered.body.update, null);
+});
+
 test('simultaneous first-setup requests cannot overwrite the campus password', async t => {
   const { send, app } = await setup(t);
   const results = await Promise.all([

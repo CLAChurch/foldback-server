@@ -9,6 +9,7 @@ import { displayState, overrideKey, sampleService } from './model.mjs';
 import { PlanningCenter, connectionInfo, CALLBACK_PATH } from './pco.mjs';
 import { physicalOutputs } from './hardware.mjs';
 import { LiveSync } from './pco-live.mjs';
+import { createUpdateCheck } from './updates.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -29,10 +30,11 @@ export function createDisplayHandler(handler) {
   };
 }
 
-export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true } = {}) {
+export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true, updateFetch } = {}) {
   const store = new Store(directory);
   const sessions = new Sessions();
   const pco = new PlanningCenter(store, { fetchImpl: pcoFetch, now: pcoNow });
+  const checkUpdates = createUpdateCheck(appVersion, updateFetch);
   const code = pairingCode();
   const clients = new Set();
   const attempts = new Map();
@@ -43,7 +45,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
     view: displayState(store.state),
     pco: connectionInfo(store.state),
     pcoLive: live.info(),
-    system: { appliance: process.env.FOLDBACK_APPLIANCE === '1', outputs: physicalOutputs() },
+    system: { version: appVersion, appliance: process.env.FOLDBACK_APPLIANCE === '1', outputs: physicalOutputs() },
     integrations: { pco: 'Read-only plan selection and PCO Live synchronization', propresenter: 'Current Mac/Windows releases; awaiting campus connection and routing test' },
   });
   const publish = () => {
@@ -177,6 +179,10 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       }
       if (!sessions.valid(request)) fail(401, 'Please log in.');
       const body = await readBody(request);
+      if (path === '/api/updates/check') {
+        try { return json(response, await checkUpdates()); }
+        catch { fail(502, 'Could not check GitHub for updates. Check the server’s internet connection and try again.'); }
+      }
       if (path.startsWith('/api/pco/')) {
         if (path !== '/api/pco/defer') requirePrivateTransport(request);
         return await live.manual(async () => {
