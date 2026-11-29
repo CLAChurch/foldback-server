@@ -26,11 +26,11 @@ const view = ({ store, fixture }) => displayState(store.state, fixture.now);
 test('real selection imports only the chosen service time, resolves direct/position people, and never writes PCO', async t => {
   const state = await setup(t); const { store, fixture } = state;
   assert.equal(store.state.service.source, 'pco');
-  assert.deepEqual(store.state.service.items.map(item => item.id), ['1','2','3','4']);
-  assert.equal(store.state.service.items[0].duration, 300);
+  assert.deepEqual(store.state.service.items.map(item => item.id), ['5','1','2','3','4']);
+  assert.equal(store.state.service.items[1].duration, 300);
   assert.equal(store.state.service.liveStart, new Date(NOW).toISOString());
   assert.equal(view(state).people['1'], 'Host One'); assert.equal(view(state).people['2'], 'Leader Early'); assert.equal(view(state).people['3'], 'Fallback 3');
-  assert.equal(store.state.service.items[0].description, 'Welcome guests.\nInvite everyone to stand.');
+  assert.equal(store.state.service.items[1].description, 'Welcome guests.\nInvite everyone to stand.');
   assert.ok(!JSON.stringify(view(state)).includes('private-note-never-display'));
   assert.ok(!JSON.stringify(view(state)).includes('private-email-never-display'));
   assert.ok(!JSON.stringify(view(state)).includes('fixture-private-credential'));
@@ -57,7 +57,7 @@ test('zero-filled item times restore planned lengths for the selected gathering 
   await sync.select(SELECTION);
 
   const display = view(state);
-  assert.deepEqual(display.service.items.map(item => item.duration), [1200, 180, 60, 0]);
+  assert.deepEqual(display.service.items.map(item => item.duration), [300, 1200, 180, 60, 0]);
   const timing = clocks(display);
   assert.equal(timing.remaining, 1148); // 19:08, as photographed.
   assert.equal(timing.next.duration, 180);
@@ -78,7 +78,7 @@ test('10:42 clock example and later edits preserve the original start, video fla
   assert.equal(store.state.playback.marker, 'preserve active context');
   assert.equal(view(state).overrides['1'].video, true);
   assert.equal(clocks(view(state)).available, 50); // 60 seconds at 10:42, minus ten elapsed.
-  assert.equal(store.state.service.items[0].title, 'Renamed welcome');
+  assert.equal(store.state.service.items[1].title, 'Renamed welcome');
 });
 
 test('skips and backtracking follow authoritative item starts instead of resetting to local polling time', async t => {
@@ -100,10 +100,14 @@ test('a different gathering in the same plan cannot become the selected live ser
   assert.ok(store.state.service.items.some(item=>item.id==='8'));
 });
 
-test('waiting, completion, and pre/post/header/excluded items show explicit non-ticking states', async t => {
+test('pre-service items tick, while waiting, completed, post-service, heading and excluded items do not', async t => {
   const state = await setup(t); const { fixture, store, sync } = state;
   fixture.current=null; await sync.poll(); assert.equal(store.state.service.status,'waiting'); assert.equal(clocks(view(state)),null);
-  for (const id of ['305','306','307','308']) {
+  fixture.advance('305');
+  await sync.poll();
+  assert.equal(clocks(view(state)).item.title, 'Before service');
+  assert.equal(clocks(view(state)).next.title, 'Welcome');
+  for (const id of ['306','307','308']) {
     fixture.advance(id); await sync.poll(); assert.equal(store.state.service.status,'outside-service'); assert.equal(clocks(view(state)),null);
   }
   fixture.current=null; fixture.times[0].attributes.live_ends_at=new Date(fixture.now).toISOString(); fixture.now+=10000;
@@ -160,7 +164,7 @@ test('pagination follows every item page, rejects external URLs and detects loop
     const all=fixture.bundle();const second=url.searchParams.has('offset');
     return new Response(JSON.stringify({...all,data:all.data.slice(second?4:0,second?undefined:4),links:{next:second?null:`https://api.planningcenteronline.com${path}?include=item_times,item_notes,item_assignments&offset=100`}}));
   });
-  fixture.now+=10000;await sync.poll();assert.equal(store.state.service.items.length,4);
+  fixture.now+=10000;await sync.poll();assert.equal(store.state.service.items.length,5);
   let calls=0;
   await assert.rejects(collection(async()=>{calls++;return {data:[],links:{next:'https://evil.example/steal'}};},path),/unsafe/);assert.equal(calls,1);
   await assert.rejects(collection(async()=>({data:[],links:{next:`https://api.planningcenteronline.com${path}?per_page=100`}}),path),/unsafe/);

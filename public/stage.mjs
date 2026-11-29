@@ -4,6 +4,7 @@ export function createStage(element, { preview = false } = {}) {
   element.classList.add('stage');
   element.innerHTML = `<div class="canvas">
     <div class="stage-notice" hidden></div>
+    <section class="stage-message" hidden><div class="stage-message-text stage-text"></div></section>
     <section class="now-band"><div class="now-main"><div class="stage-label">NOW</div><div class="now-title stage-text"></div><div class="now-person stage-text"></div></div><div class="now-description stage-text"></div></section>
     <section class="next-band"><div class="stage-label">NEXT</div><div class="next-main"><div class="next-title stage-text"></div><div class="next-details stage-text"></div></div></section>
     <section class="clock-band"><div class="clock"><div class="clock-label item-label"></div><div class="clock-value item-clock"></div><div class="over-label item-over"></div></div><div class="clock"><div class="clock-label">To end on time</div><div class="clock-value available-clock"></div><div class="over-label available-over"></div></div><div class="clock"><div class="clock-label">Current time</div><div class="clock-value current-clock"></div><div class="over-label"></div></div><div class="clock"><div class="clock-label">Projected end</div><div class="clock-value projected-clock"></div><div class="over-label"></div></div></section>
@@ -20,10 +21,26 @@ export function createStage(element, { preview = false } = {}) {
   let syncAt = performance.now();
   let signature = '';
   let lastOverflow = '';
+  function checkOverflow(parts) {
+    const newSignature = JSON.stringify(parts);
+    if (!preview || !element.clientWidth || signature === newSignature) return;
+    signature = newSignature;
+    requestAnimationFrame(() => {
+      if (!element.clientWidth) { signature = ''; return; }
+      const overflow = [...element.querySelectorAll('.stage-text')].filter(node =>
+        node.clientWidth && (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1));
+      const message = overflow.map(node => node.className.split(' ')[0]).join(', ');
+      if (lastOverflow !== message) { lastOverflow = message; element.dispatchEvent(new CustomEvent('overflowchange', { detail: message })); }
+    });
+  }
   const render = () => {
     if (!view) return;
     const now = syncNow + (performance.now() - syncAt);
     const timing = clocks(view, now);
+    const message = view.stageMessage;
+    const showing = Boolean(message && (message.expiresAt == null || now < message.expiresAt));
+    q('.stage-message').hidden = !showing;
+    set('.stage-message-text', showing ? message.text : '');
     q('.stage-empty').hidden = Boolean(timing);
     q('.now-band').hidden = !timing; q('.next-band').hidden = !timing; q('.clock-band').hidden = !timing;
     const notice = q('.stage-notice');
@@ -35,6 +52,7 @@ export function createStage(element, { preview = false } = {}) {
     if (!timing) {
       set('.stage-empty h1', view.service?.source === 'pco' ? view.service.status === 'complete' ? 'Service complete.' : 'Waiting for PCO Live.' : 'Ready when you are.');
       set('.stage-empty p:not(.pairing)', view.service?.source === 'pco' ? view.service.statusMessage || 'Waiting for the selected service time.' : 'Choose a service in the control panel.');
+      checkOverflow([showing ? message.text : null]);
       return;
     }
     const { item, next } = timing;
@@ -58,16 +76,7 @@ export function createStage(element, { preview = false } = {}) {
     q('.available-over').classList.toggle('over', timing.available < 0);
     set('.current-clock', localTime(now, view.settings.timezone));
     set('.projected-clock', localTime(timing.projectedEnd, view.settings.timezone));
-    const newSignature = [item.title, item.description, view.people[item.id], next?.title, nextPerson, planned].join('|');
-    if (preview && element.clientWidth > 0 && signature !== newSignature) {
-      signature = newSignature;
-      requestAnimationFrame(() => {
-        if (!element.clientWidth) { signature = ''; return; }
-        const overflow = [...element.querySelectorAll('.stage-text')].filter(node => node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1);
-        const message = overflow.map(node => node.className.split(' ')[0]).join(', ');
-        if (lastOverflow !== message) { lastOverflow = message; element.dispatchEvent(new CustomEvent('overflowchange', { detail: message })); }
-      });
-    }
+    checkOverflow([item.title, item.description, view.people[item.id], next?.title, nextPerson, planned, showing ? message.text : null]);
   };
   document.fonts.ready.then(() => { signature = ''; render(); });
   const timer = setInterval(render, 200);

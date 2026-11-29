@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { createConnection, createServer } from 'node:net';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, createDisplayHandler } from '../src/server.mjs';
 import { Store } from '../src/store.mjs';
-import { clocks } from '../src/model.mjs';
+import { activeStageMessage, clocks } from '../src/model.mjs';
 import { PcoFixture, SELECTION } from './fixtures/pco.mjs';
 
 async function setup(t, options = {}) {
@@ -145,10 +146,51 @@ test('panel installation queues only the available GitHub update and exposes pro
   assert.equal((await send('/api/updates/status', undefined, cookie)).body.job.state, 'installed');
 });
 
+test('stage messages are producer-controlled and clear on demand, at a deadline, or on a different item', async t => {
+  const { app, send, auth, directory } = await setup(t);
+  const show = '/api/stage-message/show';
+  const clear = '/api/stage-message/clear';
+  const display = async () => (await send('/api/display')).body.stageMessage;
+  assert.equal((await send(show, { mode: 'manual', text: 'Test' })).status, 401);
+  assert.equal((await send(clear, {})).status, 401);
+  const cookie = await auth();
+  assert.equal((await send(show, { mode: 'manual', text: 'Test' }, cookie, { Origin: 'https://other.example' })).status, 403);
+  assert.equal((await send(show, { mode: 'manual', text: '   ' }, cookie)).status, 400);
+  assert.equal((await send(show, { mode: '30', text: 'Test' }, cookie)).status, 400);
+  assert.equal((await send(show, { mode: 'manual', text: 'x'.repeat(121) }, cookie)).status, 400);
+  await send('/api/demo/load', {}, cookie);
+  const showMessage = async mode => {
+    const response = await send(show, { mode, text: '  Check mic <A>  ' }, cookie);
+    assert.equal(response.status, 200);
+    return response.body.view.stageMessage;
+  };
+  assert.deepEqual(await showMessage('manual'), { text: 'Check mic <A>', mode: 'manual', expiresAt: null });
+  const reopened = new Store(directory);
+  assert.equal(activeStageMessage(reopened.state).text, 'Check mic <A>');
+  await send('/api/demo/advance', { itemId: 'opening-song' }, cookie);
+  assert.equal((await display()).mode, 'manual');
+  assert.equal((await send(clear, {}, cookie)).body.view.stageMessage, null);
+  for (const mode of ['1', '2', '5']) {
+    const earliest = Date.now() + Number(mode) * 60000;
+    const { expiresAt } = await showMessage(mode);
+    assert.ok(expiresAt >= earliest && expiresAt <= Date.now() + Number(mode) * 60000);
+    assert.equal(activeStageMessage(app.store.state, expiresAt - 1).mode, mode);
+    assert.equal(activeStageMessage(app.store.state, expiresAt), null);
+  }
+  await showMessage('next');
+  await send('/api/demo/advance', { itemId: 'opening-song' }, cookie);
+  assert.equal((await display()).mode, 'next');
+  await send('/api/demo/advance', { itemId: 'campus-video' }, cookie);
+  assert.equal(await display(), null);
+  await send('/api/demo/advance', { itemId: 'opening-song' }, cookie);
+  assert.equal(await display(), null);
+});
+
 test('ProPresenter can link a specific video and falls back for other media or a lost connection', async t => {
   const mediaId = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5d';
   const otherId = 'ad19b83b-ee4d-4cfe-9280-220cc9330264';
   const playlistId = 'c49a250a-3e32-4c26-a220-46d6596426b5';
+  const presentationId = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5a';
   let clip = { uuid: mediaId, name: 'Welcome video', duration: 120, audio_only: false, is_playing: true };
   let position = 40;
   let offline = false;
@@ -162,6 +204,16 @@ test('ProPresenter can link a specific video and falls back for other media or a
       const { pathname: path, searchParams } = new URL(url);
       if (offline) throw new Error('network failure');
       if (path === '/version') return Response.json({ api_version: 'v1' });
+      if (path === '/v1/playlists') return Response.json([{
+        id: { name: 'Gatherings' }, type: 'group', playlists: [{
+          id: { uuid: presentationId, name: 'Sunday Presentation' }, type: 'playlist',
+        }],
+      }]);
+      if (path === `/v1/playlist/${presentationId}`) return Response.json({ items: [
+        { id: { uuid: otherId, name: 'Welcome video' }, type: 'media', target_uuid: mediaId, duration: 120 },
+        { id: { uuid: otherId, name: 'Slide with no media ID' }, type: 'presentation', duration: 150 },
+        { id: { uuid: otherId, name: 'Still image' }, type: 'media', target_uuid: otherId, duration: 0 },
+      ] });
       if (path === '/v1/media/playlists') return Response.json([{
         id: { name: 'Sunday' }, type: 'group', children: [{
           id: { uuid: playlistId, name: 'Service clips' }, type: 'playlist',
@@ -197,12 +249,17 @@ test('ProPresenter can link a specific video and falls back for other media or a
   assert.equal((await send('/api/propresenter/link', link, cookie)).status, 409);
   await send('/api/overrides', item, cookie);
   const playlists = await send('/api/propresenter/playlists', {}, cookie);
-  assert.deepEqual(playlists.body.choices, [{ id: playlistId, name: 'Sunday / Service clips' }]);
+  assert.deepEqual(playlists.body.choices, [
+    { id: presentationId, name: 'Gatherings / Sunday Presentation', library: 'presentation' },
+    { id: playlistId, name: 'Sunday / Service clips', library: 'media' },
+  ]);
   assert.equal((await send('/api/propresenter/clips', { playlistId: 'active/trigger' }, cookie)).status, 400);
   const clips = await send('/api/propresenter/clips', { playlistId }, cookie);
   assert.deepEqual(clips.body.choices, [{ mediaId, name: 'Welcome video', duration: 120 }]);
-  assert.equal((await send('/api/propresenter/link', { ...link, playlistId, mediaId: otherId }, cookie)).status, 409);
-  const linked = await send('/api/propresenter/link', { ...link, playlistId, mediaId }, cookie);
+  const presentation = { playlistId: presentationId, library: 'presentation' };
+  assert.deepEqual((await send('/api/propresenter/clips', presentation, cookie)).body.choices, clips.body.choices);
+  assert.equal((await send('/api/propresenter/link', { ...link, ...presentation, mediaId: otherId }, cookie)).status, 409);
+  const linked = await send('/api/propresenter/link', { ...link, ...presentation, mediaId }, cookie);
   assert.equal(linked.status, 200);
   assert.equal(linked.body.linkedVideoName, 'Welcome video');
   assert.equal(linked.body.view.overrides.welcome.mediaId, mediaId);
@@ -257,6 +314,94 @@ test('ProPresenter can link a specific video and falls back for other media or a
   await send('/api/auth/logout', {}, cookie);
   assert.equal(clocks(await display()).label, 'Video remaining');
   assert.ok(calls.every(url => url.startsWith('http://172.16.50.30:50001/')));
+});
+
+test('Grass Valley T2 reads the linked clip over AMP and falls back if it changes or disconnects', async t => {
+  let name = 'Bumper video';
+  let playing = false;
+  let offline = false;
+  const requests = [];
+  const amp = createServer(socket => {
+    socket.setNoDelay(true);
+    let pending = '';
+    socket.on('error', () => {});
+    socket.on('data', chunk => {
+      pending += chunk.toString();
+      let end;
+      while ((end = pending.indexOf('\n')) !== -1) {
+        const line = pending.slice(0, end);
+        pending = pending.slice(end + 1);
+        const command = line.slice(8);
+        requests.push(line);
+        assert.equal(Number(line.slice(4, 8)), command.length);
+        if (offline) { socket.destroy(); return; }
+        let reply;
+        if (line.startsWith('CRAT')) {
+          assert.equal(command, '204vtr2');
+          reply = '1001';
+        } else if (command === 'a016') {
+          const id = Buffer.from(name);
+          reply = '8a16' + (id.length + 2).toString(16).padStart(4, '0') +
+            id.length.toString(16).padStart(4, '0') + id.toString('hex');
+        } else if (command === '612002') {
+          reply = playing ? '72200001' : '72200000';
+        } else if (command === '610c04') {
+          reply = '740000100001'; // 01:00:10:00
+        } else if (command.startsWith('a217') || command.startsWith('a225')) {
+          const id = Buffer.from(name);
+          assert.equal(command.slice(4), (id.length + 2).toString(16).padStart(4, '0') +
+            id.length.toString(16).padStart(4, '0') + id.toString('hex'));
+          reply = command.startsWith('a217') ? '841700250000' : '842500000001';
+        } else {
+          assert.fail('Unexpected AMP command ' + command);
+        }
+        socket.write(reply.slice(0, 3));
+        setImmediate(() => socket.write(reply.slice(3) + '\r\n'));
+      }
+    });
+  });
+  amp.listen(0, '127.0.0.1');
+  await once(amp, 'listening');
+  t.after(() => new Promise(resolve => amp.close(resolve)));
+  const { send, auth, app } = await setup(t, { t2Connect: options => {
+    assert.equal(options.host, '172.16.50.10');
+    assert.equal(options.port, 3811);
+    return createConnection({ ...options, host: '127.0.0.1', port: amp.address().port });
+  } });
+  const cookie = await auth();
+  const base = '/api/grass-valley-t2';
+  const config = { host: '172.16.50.10', channel: 'vtr2', frameRate: 30 };
+  assert.equal((await send(base + '/settings', config)).status, 401);
+  assert.equal((await send(base + '/settings', { ...config, host: '127.0.0.1' }, cookie)).status, 400);
+  assert.equal((await send(base + '/settings', config, cookie)).status, 200);
+  assert.equal((await send(base + '/test', {}, cookie)).status, 200);
+  const { service } = (await send('/api/demo/load', {}, cookie)).body;
+  const itemId = service.currentItemId;
+  const selection = { serviceId: service.id, timeId: service.timeId, itemId };
+  assert.equal((await send('/api/overrides', { itemId, video: true, source: 't2' }, cookie)).status, 200);
+  const linked = await send(base + '/link', selection, cookie);
+  assert.equal(linked.status, 200, linked.body.error);
+  assert.equal(linked.body.linkedVideoName, name);
+  await app.grassValleyT2.poll();
+  const getView = async () => (await send('/api/display')).body;
+  let view = await getView();
+  assert.equal(view.grassValleyT2, undefined);
+  assert.equal(view.playback.remaining, 15);
+  assert.equal(view.playback.playing, false);
+  assert.equal(clocks(view).remaining, 15);
+  playing = true;
+  await app.grassValleyT2.poll();
+  view = await getView();
+  assert.equal(view.playback.playing, true);
+  assert.equal(clocks(view).label, 'Video remaining');
+  name = 'Different clip';
+  await app.grassValleyT2.poll();
+  assert.equal(clocks(await getView()).label, 'Video estimate');
+  offline = true;
+  await app.grassValleyT2.poll();
+  assert.equal((await getView()).playback, null);
+  assert.ok(requests.some(request => request.startsWith('CMDS')));
+  assert.equal((await send('/api/overrides', { itemId, video: true, source: 'auto' }, cookie)).body.view.overrides[itemId].mediaId, '');
 });
 
 test('simultaneous first-setup requests cannot overwrite the campus password', async t => {

@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Development preview:** the display, timing engine, persistent settings, Planning Center Live synchronization, ProPresenter video timing, and Debian USB installer are implemented. **Campus validation of the integrations and physical hardware is ongoing.** Use this release for pilot evaluation before relying on it during a gathering.
+**Development preview:** the display, timing engine, persistent settings, Planning Center Live synchronization, ProPresenter and Grass Valley T2 video timing, and Debian USB installer are implemented. **Campus validation of the integrations and physical hardware is ongoing.** Use this release for pilot evaluation before relying on it during a gathering.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -21,6 +21,7 @@ A self-hosted stage display and password-protected control panel for churches. O
 | Per-install Planning Center OAuth/token setup and Services access test | Implemented; real church account verification pending |
 | Real plan/time selection, assignments and PCO Live polling | Implemented; account-backed validation pending |
 | ProPresenter playback telemetry | Implemented using the presentation layer; installed Mac and Windows builds still need validation |
+| Grass Valley T2 playback telemetry | AMP integration tested with a simulated device. Campus hardware validation pending. |
 | Direct TV kiosk; stop local renderer for ProPresenter mode | Implemented; physical hardware tests pending |
 | Debian 13 amd64 offline USB install, BIOS and UEFI | VM tested; Secure Boot unsupported |
 | Ethernet and local Wi-Fi configuration | Included; chipset compatibility must be tested |
@@ -116,7 +117,7 @@ See [Planning Center's authentication guidance](https://api.planningcenteronline
 2. In **Choose a service to follow**, select the service type, plan and **specific service time**, then choose **Follow PCO Live**. Recent/upcoming plans are listed by default; optionally include the past year. Rehearsals and other times are not service choices.
 3. Advance items, skip, backtrack and edit the running order **in Planning Center**. This app makes only GET requests to Services; it does not take control of Live. **Stop following** stops local synchronization without changing PCO and allows switching to the sample.
 
-Live is polled about every two seconds; running-order, time and assignment snapshots refresh about every ten seconds. Timing uses the selected service's ItemTime length and original `live_start_at`, not the moment a browser or polling cycle noticed the item. Headers, pre/post-service items and items excluded from that service time never inflate later-duration sums. Edits and reorders preserve the active start and video flags; a genuine retake uses PCO's new start. Missing starts are never invented.
+Live is polled about every two seconds; running-order, time and assignment snapshots refresh about every ten seconds. Timing uses the selected service's ItemTime length and original `live_start_at`. Scheduled pre-service items appear before in-service items. Headers, post-service items and items excluded from that service time are omitted. Edits and reorders preserve the active start and video flags; a genuine retake uses PCO's new start. Missing starts are never invented.
 
 Direct Person assignments resolve from Services people. A TeamPosition resolves against that team and exact position name in the selected plan's scheduled roster, excluding declined times. Multiple matching scheduled people are listed rather than guessed. The selected Person-note field provides optional fallback; restricted roster access produces a producer warning. Only the selected Person-note category and resolved names enter display state, not unrelated staff notes or raw roster records.
 
@@ -128,11 +129,21 @@ The implementation is covered by invented API fixtures and browser checks. Actua
 
 1. On the ProPresenter computer, open **Settings → Network**, enable **Network**, and note its private IPv4 address and HTTP API port.
 2. In Foldback, open **Connections → ProPresenter playback**, enter that address and port, choose **Save connection**, then **Test connection**.
-3. Flag the matching running-order item as **Video** and select **Auto**. In the clip picker, choose the ProPresenter media playlist and clip, then select **Link selected video**. You can map clips before the gathering. For a clip that is only attached to a slide, play it on the presentation layer and use **Link playing video**.
+3. Flag the matching running-order item as **Video** and select **ProPresenter**. In the clip picker, use **Library → Playlist → Item**. **Presentation playlists** is the default library source and includes the regular ProPresenter playlists and folder names. **Media Bin** lists only its media playlists. Select **Link selected video** to save the clip. For a clip attached to a slide, play it on the presentation layer and use **Link playing video**.
 
 When the linked clip is playing or paused during that item, the display uses the clip's duration and transport position for **Video remaining**. If the clip is unavailable, unrelated or ambiguous, **Video estimate** resumes from the item's original Planning Center Live start and planned duration. **Estimate only** remains available for external players. The connection reads playback even when the producer panel is closed, and it works with either direct TV output or ProPresenter display routing. [Renewed Vision network setup](https://support.renewedvision.com/hc/en-us/articles/6024791423763-Connecting-to-ProPresenter-Control) · [ProPresenter API](https://openapi.propresenter.com/)
 
+## Connect Grass Valley T2 video timing
+
+1. On the T2, set the playback channel to **AMP** and put it in **Remote** mode. Enable **local operations while being remote controlled** so the T2 operator can still load and play clips.
+2. In Foldback, open **Connections → Grass Valley T2 playback**. Enter the T2 private IPv4 address, choose the AMP player channel shown in its manual, and set the nominal timecode frame count. Save and test the connection. Foldback connects to TCP port 3811.
+3. Load a single clip on the T2. Mark the corresponding running-order item as **Video**, choose **Grass Valley T2**, and select **Link loaded T2 clip**.
+
+The countdown reads the T2 clip ID, transport status, and timecode over AMP. It follows the linked clip and returns to the running-order estimate if usable timing is unavailable. T2 timing has been tested against a simulated AMP device. Hardware and firmware compatibility still need a check on your T2. [Grass Valley AMP Remote Control manual](https://wwwapps.grassvalley.com/docs/Manuals/iddr/t2/T2_UsersManual_AMP_E_0111_2011.pdf)
+
 ## Current behavior
+
+To send a note to the stage, open **Service preview → Stage message**. Enter a message and click **Show on stage**. The message overlays NOW while NEXT and the clocks keep running. **Manual** is the default. Choose **Till next item**, **1 min**, **2 min**, or **5 min** for automatic clearing. **Clear** removes the message at any time.
 
 - Landscape stage view at a fixed 1920 × 1080 reference, scaled as one canvas; locally bundled Atkinson Hyperlegible Next font under the SIL Open Font License.
 - Now/Next descriptions and names, fixed clock columns, item overrun flash strictly above 10%, steady end-on-time overrun, and moving projected finish.

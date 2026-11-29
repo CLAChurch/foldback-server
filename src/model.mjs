@@ -1,6 +1,10 @@
 // Shared by the server, TV renderer, and acceptance tests. All timestamps are UTC.
 export const CAMPUS_ZONE = 'Etc/GMT+7'; // IANA Etc/GMT signs are reversed: UTC−07:00.
 export const STALE_AFTER_MS = 15000;
+export const STAGE_MESSAGE_LIMIT = 120;
+export const STAGE_MESSAGE_MODES = Object.freeze({
+  manual: 'Manual', next: 'Till next item', '1': '1 min', '2': '2 min', '5': '5 min',
+});
 
 export function initialState() {
   return {
@@ -41,8 +45,22 @@ export function personFor(item, settings) {
   return item.scheduledPerson || note;
 }
 
+export function stageMessageItem(service) {
+  return service?.currentItemId
+    ? JSON.stringify([service.id, service.timeId, service.currentItemId]) : null;
+}
+
+export function activeStageMessage(state, now = Date.now()) {
+  const message = state.stageMessage;
+  if (!message || (message.expiresAt != null && now >= message.expiresAt)) return null;
+  const item = stageMessageItem(state.service);
+  if (message.mode === 'next' && item !== null && item !== message.item) return null;
+  return message;
+}
+
 export function displayState(state, now = Date.now()) {
   const service = state.service;
+  const message = activeStageMessage(state, now);
   return {
     configured: Boolean(state.auth), serverTime: now,
     settings: { campus: state.settings.campus, timezone: state.settings.timezone },
@@ -53,6 +71,7 @@ export function displayState(state, now = Date.now()) {
     })) : {},
     people: service ? Object.fromEntries(service.items.map(item => [item.id, personFor(item, state.settings)])) : {},
     playback: state.playback ? structuredClone(state.playback) : null,
+    stageMessage: message ? { text: message.text, mode: message.mode, expiresAt: message.expiresAt } : null,
   };
 }
 

@@ -1,5 +1,10 @@
-This application update adds **Install update** to the producer panel. Open **Updates**, check for updates, then choose **Install update** when a newer package is available. Foldback uses the verified appliance updater and briefly restarts the server and stage display. Sign in again to see the result.
+## Foldback Server v0.5.0
 
-**Installing v0.4.4 on an existing appliance.** Run `sudo foldback-update --install v0.4.4` once from the server console to install the browser update helper. Future official app updates can be installed from the producer panel. Apply updates outside service time.
+- Send a stage message above NOW. Clear it manually, at the next item, or after one, two, or five minutes.
+- Follow Planning Center pre-service items for the selected gathering. The running order ends with the service.
+- Choose ProPresenter videos from presentation playlists or the Media Bin using Library → Playlist → Item.
+- Link a clip on a Grass Valley T2 player for read-only AMP video timing. Foldback uses the running-order timer when usable clip timing is unavailable.
 
-For fresh USB installation, use the [v0.4.3 bootable installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.4.3), then apply this update. See the [update guide](https://github.com/CLAChurch/foldback-server/blob/main/docs/UPDATES.md) for offline packages and rollback.
+T2 timing was tested with a simulated AMP device. The campus T2 model and firmware still need on-device validation.
+
+For an existing appliance running v0.4.4, use **Updates → Check for updates → Install update** in the producer panel.

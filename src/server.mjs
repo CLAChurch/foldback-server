@@ -5,12 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 import { Store } from './store.mjs';
 import { Sessions, pairingCode, hashPassword, verifyPassword } from './auth.mjs';
-import { displayState, overrideKey, sampleService } from './model.mjs';
+import { activeStageMessage, displayState, overrideKey, sampleService, stageMessageItem, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from './model.mjs';
 import { PlanningCenter, connectionInfo, CALLBACK_PATH } from './pco.mjs';
 import { physicalOutputs } from './hardware.mjs';
 import { LiveSync } from './pco-live.mjs';
 import { createPanelUpdater, createUpdateCheck } from './updates.mjs';
 import { ProPresenter, proPresenterAddress } from './propresenter.mjs';
+import { GrassValleyT2, t2Settings } from './grass-valley-t2.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -31,7 +32,7 @@ export function createDisplayHandler(handler) {
   };
 }
 
-export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true, updateFetch, proPresenterFetch, updateRuntimeDir } = {}) {
+export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true, updateFetch, proPresenterFetch, t2Connect, updateRuntimeDir } = {}) {
   const store = new Store(directory);
   const sessions = new Sessions();
   const pco = new PlanningCenter(store, { fetchImpl: pcoFetch, now: pcoNow });
@@ -42,8 +43,9 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const clients = new Set();
   const attempts = new Map();
   let hashing = false;
+  let expiryTimer;
   const status = () => ({ configured: Boolean(store.state.auth), serverTime: Date.now() });
-  const display = () => displayState({ ...store.state, playback: propresenter.playback() });
+  const display = () => displayState({ ...store.state, playback: grassValleyT2.playback() ?? propresenter.playback() });
   const adminState = () => ({
     settings: store.state.settings, service: store.state.service, overrides: store.state.overrides,
     view: display(),
@@ -51,18 +53,29 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
     pcoLive: live.info(),
     system: { version: appVersion, appliance, outputs: physicalOutputs(), webUpdate: panelUpdater.status() },
     propresenter: store.state.propresenter ?? null,
-    integrations: { pco: 'Read-only plan selection and PCO Live synchronization', propresenter: 'Read-only presentation-layer video timing' },
+    grassValleyT2: grassValleyT2.settings(),
+    integrations: { pco: 'Read-only plan selection and PCO Live synchronization', propresenter: 'Read-only presentation-layer video timing', grassValleyT2: 'Read-only AMP clip timing' },
   });
   const publish = () => {
+    if (store.state.stageMessage && !activeStageMessage(store.state)) store.state.stageMessage = null;
     const event = `event: state\ndata: ${JSON.stringify(display())}\n\n`;
     for (const client of clients) {
       if (client.writableLength > 256000) { client.destroy(); clients.delete(client); }
       else client.write(event);
     }
   };
+  const scheduleMessageExpiry = () => {
+    clearTimeout(expiryTimer);
+    const expiresAt = store.state.stageMessage?.expiresAt;
+    if (expiresAt == null) return;
+    expiryTimer = setTimeout(() => { publish(); scheduleMessageExpiry(); }, Math.max(0, expiresAt - Date.now()));
+    expiryTimer.unref();
+  };
+  scheduleMessageExpiry();
   const heartbeat = setInterval(publish, 10000);
   heartbeat.unref();
   const propresenter = new ProPresenter(store, { publish, fetchImpl: proPresenterFetch });
+  const grassValleyT2 = new GrassValleyT2(store, { publish, connect: t2Connect });
   const live = new LiveSync(store, pco, { publish, ...(pcoNow ? { now: pcoNow } : {}), automatic: pcoAutomatic });
   const json = (response, data, statusCode = 200, headers = {}) => {
     response.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
@@ -234,7 +247,19 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           return json(response, { ok: true }, 200, { 'Set-Cookie': cookie(sessions.create()) });
         } finally { hashing = false; }
       }
-      if (path === '/api/settings') {
+      if (path === '/api/stage-message/show') {
+        const message = text(body.text, STAGE_MESSAGE_LIMIT);
+        if (!message) fail(400, 'Enter a stage message.');
+        const mode = choice(body.mode, Object.keys(STAGE_MESSAGE_MODES));
+        const expiresAt = mode === 'manual' || mode === 'next' ? null : Date.now() + Number(mode) * 60000;
+        store.update(state => {
+          state.stageMessage = { text: message, mode, expiresAt, item: stageMessageItem(state.service) };
+        });
+        scheduleMessageExpiry();
+      } else if (path === '/api/stage-message/clear') {
+        if (store.state.stageMessage) store.update(state => { state.stageMessage = null; });
+        scheduleMessageExpiry();
+      } else if (path === '/api/settings') {
         const peopleBefore = JSON.stringify([store.state.settings.personMode, store.state.settings.personNote]);
         store.update(state => {
           state.settings.campus = text(body.campus, 60) || fail(400, 'Enter a campus name.');
@@ -277,11 +302,22 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       } else if (path === '/api/propresenter/playlists' || path === '/api/propresenter/clips') {
         const address = propresenter.address();
         const choices = path.endsWith('/playlists')
-          ? await propresenter.playlists(address) : await propresenter.clips(address, body.playlistId);
+          ? await propresenter.playlists(address) : await propresenter.clips(address, body.playlistId, body.library);
         if (address !== propresenter.address()) fail(409, 'The connection changed. Open the video picker again.');
         return json(response, { choices });
-      } else if (path === '/api/propresenter/link') {
-        const address = propresenter.address();
+      } else if (path === '/api/grass-valley-t2/settings') {
+        const host = text(body.host, 15);
+        const config = host ? t2Settings(host, body.channel, body.frameRate) : null;
+        if (host && !config) fail(400, 'Enter a private IPv4 address, an AMP player channel, and a frame rate.');
+        store.update(state => { state.grassValleyT2 = config; });
+      } else if (path === '/api/grass-valley-t2/test') {
+        await grassValleyT2.test();
+        return json(response, { ok: true });
+      } else if (path === '/api/propresenter/link' || path === '/api/grass-valley-t2/link') {
+        const fromT2 = path === '/api/grass-valley-t2/link';
+        const source = fromT2 ? 't2' : 'auto';
+        const address = () => fromT2 ? grassValleyT2.settings() : propresenter.address();
+        const connection = address();
         const current = () => {
           const { service, overrides } = store.state;
           if (service?.id !== body.serviceId || service?.timeId !== body.timeId ||
@@ -290,15 +326,16 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         };
         const canLink = () => {
           const override = current();
-          return override?.video && override.source === 'auto';
+          return override?.video && override.source === source;
         };
-        if (!canLink()) fail(409, 'Flag this item as video and choose Auto before linking it.');
-        const clip = body.playlistId
-          ? (await propresenter.clips(address, body.playlistId)).find(clip => clip.mediaId === body.mediaId)
-          : await propresenter.capture(address);
+        if (!canLink()) fail(409, 'Flag this item as video and select its playback source first.');
+        const clip = fromT2 ? await grassValleyT2.capture(connection)
+          : body.playlistId
+            ? (await propresenter.clips(connection, body.playlistId, body.library)).find(clip => clip.mediaId === body.mediaId)
+            : await propresenter.capture(connection);
         if (!clip) fail(409, 'This clip is no longer in the selected playlist. Open the video picker again.');
         if (!sessions.valid(request)) fail(401, 'Please log in.');
-        if (address !== propresenter.address() || !canLink()) fail(409, 'The connection or video item changed. Try linking again.');
+        if (JSON.stringify(connection) !== JSON.stringify(address()) || !canLink()) fail(409, 'The connection or video item changed. Try linking again.');
         store.update(state => {
           Object.assign(state.overrides[overrideKey(body.serviceId, body.itemId)], {
             mediaId: clip.mediaId, mediaName: clip.name,
@@ -310,11 +347,14 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         const service = store.state.service;
         if (!service || !service.items.some(item => item.id === body.itemId)) fail(400, 'Unknown item.');
         if (typeof body.video !== 'boolean') fail(400, 'Invalid video flag.');
-        const source = choice(body.source, ['auto', 'estimate']);
+        const source = choice(body.source, ['auto', 'estimate', 't2']);
         store.update(state => {
           const key = overrideKey(service.id, body.itemId);
           const previous = state.overrides[key];
-          const mediaId = Object.hasOwn(body, 'mediaId') ? text(body.mediaId ?? '', 200) : previous?.mediaId ?? '';
+          const samePlayer = (previous?.source === 't2') === (source === 't2');
+          const mediaId = Object.hasOwn(body, 'mediaId')
+            ? (source === 't2' ? '' : text(body.mediaId ?? '', 200))
+            : (samePlayer ? previous?.mediaId ?? '' : '');
           state.overrides[key] = { video: body.video, source, mediaId };
           if (previous?.mediaName && previous.mediaId === mediaId) state.overrides[key].mediaName = previous.mediaName;
         });
@@ -327,7 +367,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       json(response, { error: error.status ? error.message : 'Server error. Check the server log.' }, error.status || 500);
     }
   };
-  return { handler, store, code, live, propresenter, close: () => { live.close(); pco.close(); propresenter.close(); clearInterval(heartbeat); for (const client of clients) client.end(); } };
+  return { handler, store, code, live, propresenter, grassValleyT2, close: () => { live.close(); pco.close(); propresenter.close(); grassValleyT2.close(); clearTimeout(expiryTimer); clearInterval(heartbeat); for (const client of clients) client.end(); } };
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {

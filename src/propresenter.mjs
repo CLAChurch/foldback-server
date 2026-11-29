@@ -3,8 +3,10 @@ import { itemOverride, STALE_AFTER_MS } from './model.mjs';
 
 const CURRENT = '/v1/transport/presentation/current';
 const POSITION = '/v1/transport/presentation/time';
-const PLAYLISTS = '/v1/media/playlists';
-const PLAYLIST = '/v1/media/playlist/';
+const LIBRARIES = Object.freeze({
+  presentation: { list: '/v1/playlists', items: '/v1/playlist/', children: 'playlists' },
+  media: { list: '/v1/media/playlists', items: '/v1/media/playlist/', children: 'children' },
+});
 const POLL_MS = 1000;
 const REQUEST_MS = 2000;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -24,6 +26,20 @@ function video(payload) {
       !Number.isFinite(duration) || duration <= 0 || duration > 86400) return null;
   return { mediaId: payload.uuid.toLowerCase(), playing: payload.is_playing, duration,
     name: typeof payload.name === 'string' ? payload.name.slice(0, 160) : '' };
+}
+
+function catalogClip(item, library) {
+  const duration = item?.duration;
+  const name = item?.id?.name;
+  const videoItem = library === 'media' ? item?.type === 'video'
+    : item?.type === 'media' && item.is_hidden !== true && Number.isFinite(duration) && duration > 0;
+  const uuid = library === 'media' ? item?.id?.uuid : item?.target_uuid;
+  if (!videoItem || typeof uuid !== 'string' || !UUID.test(uuid)) return null;
+  return {
+    mediaId: uuid.toLowerCase(),
+    name: typeof name === 'string' ? name.slice(0, 160) : 'Untitled video',
+    duration: Number.isFinite(duration) && duration >= 0 ? duration : null,
+  };
 }
 
 export class ProPresenter {
@@ -85,38 +101,45 @@ export class ProPresenter {
   }
 
   async playlists(address) {
-    const result = await this.catalog(address, PLAYLISTS, this.signal());
-    if (!Array.isArray(result)) throw fail('ProPresenter did not return its media playlists.', 502);
-    const playlists = new Map();
-    const visit = (nodes, folder = '') => {
-      for (const node of nodes) {
-        const { uuid, name } = node?.id ?? {};
-        const label = [folder, typeof name === 'string' ? name.slice(0, 160) : 'Untitled'].filter(Boolean).join(' / ').slice(-320);
-        if (node?.type === 'group' && Array.isArray(node.children)) visit(node.children, label);
-        if (node?.type === 'playlist' && typeof uuid === 'string' && UUID.test(uuid)) {
-          playlists.set(uuid.toLowerCase(), { id: uuid.toLowerCase(), name: label });
+    const signal = this.signal();
+    const groups = await Promise.all(Object.entries(LIBRARIES).map(async ([library, paths]) => {
+      const result = await this.catalog(address, paths.list, signal);
+      if (result === null) return [];
+      if (!Array.isArray(result)) throw fail('ProPresenter returned an invalid playlist list.', 502);
+      const playlists = new Map();
+      const visit = (nodes, folder = '') => {
+        for (const node of nodes) {
+          const { uuid, name } = node?.id ?? {};
+          const label = [folder, typeof name === 'string' ? name.slice(0, 160) : 'Untitled'].filter(Boolean).join(' / ').slice(-320);
+          const children = node?.[paths.children];
+          if (node?.type === 'group' && Array.isArray(children)) visit(children, label);
+          if (node?.type === 'playlist' && typeof uuid === 'string' && UUID.test(uuid)) {
+            playlists.set(uuid.toLowerCase(), { id: uuid, name: label, library });
+          }
         }
-      }
-    };
-    visit(result);
-    return [...playlists.values()];
+      };
+      visit(result);
+      return [...playlists.values()];
+    }));
+    return groups.flat();
   }
 
-  async clips(address, playlistId) {
-    if (typeof playlistId !== 'string' || !UUID.test(playlistId)) throw fail('Choose a ProPresenter media playlist.', 400);
+  async clips(address, playlistId, library = 'media') {
+    if (typeof playlistId !== 'string' || !UUID.test(playlistId) ||
+        typeof library !== 'string' || !Object.hasOwn(LIBRARIES, library)) {
+      throw fail('Choose a ProPresenter playlist.', 400);
+    }
+    const path = LIBRARIES[library].items + playlistId;
     const signal = AbortSignal.any([this.stopped.signal, AbortSignal.timeout(5000)]);
     const clips = new Map();
     for (let start = 0; start < 2000; start += 100) {
-      const result = await this.catalog(address, `${PLAYLIST}${playlistId}?start=${start}`, signal);
+      const result = await this.catalog(address, library === 'media' ? `${path}?start=${start}` : path, signal);
       if (!Array.isArray(result?.items)) throw fail('ProPresenter did not return the selected playlist.', 502);
       for (const item of result.items) {
-        const { uuid, name } = item?.id ?? {};
-        if (item?.type !== 'video' || typeof uuid !== 'string' || !UUID.test(uuid)) continue;
-        const mediaId = uuid.toLowerCase();
-        clips.set(mediaId, { mediaId, name: typeof name === 'string' ? name.slice(0, 160) : 'Untitled video',
-          duration: Number.isFinite(item.duration) && item.duration >= 0 ? item.duration : null });
+        const clip = catalogClip(item, library);
+        if (clip) clips.set(clip.mediaId, clip);
       }
-      if (result.items.length < 100) return [...clips.values()];
+      if (library === 'presentation' || result.items.length < 100) return [...clips.values()];
     }
     throw fail('This playlist is too large. Choose a smaller playlist or link the current video.', 502);
   }

@@ -132,9 +132,13 @@ export async function readLive(get, selection) {
 export function normalizeService(selection, snapshot, live, settings, previous, now) {
   const { plan, time, bundle, names, warnings } = snapshot;
   const records = new Map();
-  const items = bundle.data.filter(item => item.type === 'Item' && item.attributes?.item_type !== 'header' && item.attributes?.service_position === 'during')
-    .sort((a, b) => (a.attributes.sequence ?? 0) - (b.attributes.sequence ?? 0)).flatMap(item => {
+  const during = [];
+  const items = bundle.data.filter(item => item.type === 'Item' && item.attributes?.item_type !== 'header' &&
+      ['pre', 'during'].includes(item.attributes?.service_position))
+    .sort((a, b) => Number(b.attributes.service_position === 'pre') - Number(a.attributes.service_position === 'pre') ||
+      (a.attributes.sequence ?? 0) - (b.attributes.sequence ?? 0)).flatMap(item => {
       const matches = children(bundle, item, 'item_times', 'ItemTime').filter(record => rel(record, 'plan_time')?.id === selection.timeId);
+      if (item.attributes.service_position === 'pre' && matches.length === 0) return [];
       if (matches.length !== 1) throw fail('Planning Center returned missing or ambiguous item timing for this service time.');
       const timing = matches[0];
       if (timing.attributes?.exclude === true) return [];
@@ -145,6 +149,7 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
       const duration = usePlanLength ? planLength + (offset ?? 0) : length;
       if (!Number.isInteger(duration) || duration < 0 || duration > 86400) throw fail('Planning Center returned an invalid item duration.');
       records.set(timing.id, timing);
+      if (item.attributes.service_position === 'during') during.push(timing);
       const notes = children(bundle, item, 'item_notes', 'ItemNote').filter(note => note.attributes?.category_name === settings.personNote);
       return [{ id: item.id, title: text(item.attributes.title), description: text(item.attributes.description), duration,
         scheduledPerson: [...new Set(children(bundle, item, 'item_assignments', 'ItemAssignment').map(assignment => names.get(assignment.id)).filter(Boolean))].join(', '),
@@ -178,9 +183,9 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
     } else {
       const sourceItem = bundle.data.find(item => item.id === itemId);
       if (!sourceItem) throw fail('PCO advanced to an item outside this snapshot. Refreshing the running order.');
-      status = 'outside-service'; message = 'PCO Live is on a heading, excluded item, or pre/post-service item.';
+      status = 'outside-service'; message = 'PCO Live is on a heading, excluded item, or post-service item.';
     }
-  } else if (status === 'waiting' && (ended || (records.size > 0 && [...records.values()].every(record => date(record.attributes?.live_end_at))))) {
+  } else if (status === 'waiting' && (ended || (during.length > 0 && during.every(record => date(record.attributes?.live_end_at))))) {
     status = 'complete'; message = 'This service time has finished.';
   }
   return {

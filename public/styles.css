@@ -9,6 +9,11 @@ html:has(.admin-body){scroll-behavior:auto}.admin-body{overflow:visible}
 .workspace > [data-page][hidden]{display:none}
 #updates button{margin-top:12px}
 #update-command{overflow-wrap:anywhere}
+.stage-message-panel{margin-bottom:22px}
+.stage-message-panel form{display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,200px);gap:0 16px}
+.stage-message-panel textarea{display:block;width:100%;margin-top:8px;padding:10px 12px;resize:vertical;font:inherit;color:inherit;background:#121719;border:1px solid #465053;border-radius:5px}
+.stage-message-panel .pco-actions{grid-column:1/-1}
+@media(max-width:600px){.stage-message-panel form{grid-template-columns:1fr}}
 @media(max-width:740px){
   .sidebar{flex-wrap:wrap;gap:10px 16px}
   .sidebar nav{display:flex;flex:0 0 100%;flex-flow:row wrap;order:1;margin-top:0}

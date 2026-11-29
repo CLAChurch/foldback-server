@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 — Stage messages and playback timing
+
+- Add producer stage messages over the NOW section with manual clearing, next-item clearing, and 1-, 2-, or 5-minute expiry.
+- Show pre-service Planning Center items scheduled for the selected gathering, and keep post-service items out of the running order.
+- Browse regular ProPresenter presentation playlists alongside Media Bin playlists and match presentation entries by their media ID.
+
+- Add a read-only Grass Valley T2 AMP timer for linked clips, with fallback to the running-order timer.
+
 ## 0.4.4 — Install updates from the producer panel
 
 - Install newly published app updates from the Updates page using the verified appliance updater.

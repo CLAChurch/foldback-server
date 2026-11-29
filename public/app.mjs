@@ -1,5 +1,5 @@
 import { createStage } from '/stage.mjs';
-import { durationText, localTime, overrideKey, STALE_AFTER_MS } from '/lib/model.mjs';
+import { durationText, localTime, overrideKey, STALE_AFTER_MS, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from '/lib/model.mjs';
 import { renderPlanningCenter } from '/pco.mjs';
 import { createServicePicker } from '/service-picker.mjs';
 import { createProPresenterPicker } from '/propresenter.mjs';
@@ -57,7 +57,7 @@ function renderAdmin() {
     </nav><div class="sidebar-bottom"><span>BC PACIFIC</span><strong>UTC−7, year-round</strong><button id="logout" class="text-button">Log out</button></div></aside><main class="workspace"><header><div><div class="eyebrow">PRODUCER CONTROL PANEL</div><h1 id="page-title">Service preview</h1></div><a class="button primary" href="/display" target="_blank" rel="noopener">Open TV display</a></header>
     <section id="service" data-page hidden><div class="service-toolbar"><div><span class="status-pill">SAMPLE MODE</span><strong id="service-title">No service selected</strong><span id="service-end"></span></div><button id="load-sample">Load sample service</button></div><section class="panel service-picker-panel" id="service-picker"></section><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section></section>
     <section class="panel admin-settings-page" id="campus-settings" data-page hidden><form id="settings-form"><label>Campus name<input name="campus" required maxlength="60"></label><label>Foldback output<select name="output"><option value="direct">Direct HDMI or DisplayPort</option><option value="propresenter">ProPresenter routing</option></select></label><p class="hint">On the installed appliance, the TV starts automatically in direct mode. ProPresenter mode stops the local renderer and keeps the display URL available.</p><label>Resolve item person from<select name="personMode"><option value="scheduled-fallback">Scheduled person, then item note</option><option value="scheduled">Scheduled person only</option><option value="note">Item note only</option></select></label><label>Person item-note field<input name="personNote" maxlength="80" placeholder="Person"></label><label>Preferred network<select name="networkPreference"><option value="ethernet">Wired Ethernet</option><option value="wifi">Wi-Fi</option></select></label><p class="hint">On the installed server, use the local console and sudo nmtui to connect Ethernet or Wi-Fi. The preference here is saved for campus setup.</p><div class="timezone-field"><span>Campus clock</span><strong>BC Pacific · UTC−7 year-round</strong></div><button class="primary" type="submit">Save campus settings</button></form></section>
-    <section class="panel admin-settings-page" id="connections" data-page hidden><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div id="propresenter-setup"></div><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel admin-settings-page" id="access" data-page hidden><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section>
+    <section class="panel admin-settings-page" id="connections" data-page hidden><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div id="propresenter-setup"></div><div id="t2-setup"></div><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel admin-settings-page" id="access" data-page hidden><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section>
     <footer>Campus Foldback <span>Read-only PCO sync · Advance items in PCO Live</span></footer></main></div>`;
   document.querySelector('#access').insertAdjacentHTML('beforebegin', `
     <section class="panel admin-settings-page" id="updates" data-page hidden>
@@ -170,6 +170,45 @@ function renderAdmin() {
     }
   });
   stage = createStage(document.querySelector('#preview'), { preview: true });
+  document.querySelector('.preview-note').insertAdjacentHTML('afterend', `
+    <section class="panel stage-message-panel">
+      <h2>Stage message</h2>
+      <form id="stage-message-form">
+        <label>Message<textarea name="text" rows="2" maxlength="${STAGE_MESSAGE_LIMIT}" required></textarea></label>
+        <label>Clear message<select name="mode">
+          ${['manual', 'next', '1', '2', '5'].map(mode => `<option value="${mode}">${STAGE_MESSAGE_MODES[mode]}</option>`).join('')}
+        </select></label>
+        <div class="pco-actions">
+          <button type="submit" class="primary">Show on stage</button>
+          <button type="button" id="clear-stage-message">Clear</button>
+        </div>
+      </form>
+      <p class="hint" id="stage-message-status" role="status"></p>
+    </section>`);
+  const messageForm = document.querySelector('#stage-message-form');
+  const clearMessage = document.querySelector('#clear-stage-message');
+  const messageStatus = document.querySelector('#stage-message-status');
+  let activeMessage;
+  const showMessageStatus = message => {
+    activeMessage = message;
+    clearMessage.disabled = !message;
+    messageStatus.textContent = message ? `On stage · ${STAGE_MESSAGE_MODES[message.mode]}` : 'No message on stage.';
+  };
+  const changeMessage = async (operation, body) => {
+    data = await api(`/api/stage-message/${operation}`, body);
+    stage.update(data.view);
+    showMessageStatus(data.view.stageMessage);
+  };
+  messageForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const button = messageForm.querySelector('[type=submit]');
+    action(button, () => changeMessage('show', Object.fromEntries(new FormData(messageForm))));
+  });
+  clearMessage.onclick = async () => {
+    await action(clearMessage, () => changeMessage('clear', {}));
+    showMessageStatus(activeMessage);
+  };
+  showMessageStatus(data.view.stageMessage);
   const showPco = () => renderPlanningCenter(document.querySelector('#pco-setup'), {
     info: data.pco, request: api, toast,
     changed(value) { data = value; updateService(); showPco(); },
@@ -189,7 +228,7 @@ function renderAdmin() {
       </div>
     </form>
     <p class="hint" role="status"></p>
-    <p class="hint">Flag a running-order item as video and choose its clip from a ProPresenter media playlist.</p>`;
+    <p class="hint">Flag a running-order item as video and choose its clip from a presentation playlist or the Media Bin.</p>`;
   const proForm = proSetup.querySelector('form');
   const proStatus = proSetup.querySelector('[role=status]');
   const showProSettings = () => {
@@ -217,6 +256,64 @@ function renderAdmin() {
   });
   proForm.querySelector('[data-remove-pro]').onclick = () => saveProSettings('', 0)
     .catch(error => toast(error.message, true));
+  const t2Setup = document.querySelector('#t2-setup');
+  t2Setup.innerHTML = `
+    <div class="connection-row"><strong>Grass Valley T2 playback</strong></div>
+    <p class="hint">Set the T2 player to AMP Remote mode and enable local operation on the T2.</p>
+    <form>
+      <label>T2 IPv4 address<input name="host" placeholder="192.168.1.21" required></label>
+      <label>AMP player channel<select name="channel">
+        <option value="vtr2">P1 · vtr2</option>
+        <option value="vtr3">P2 · vtr3</option>
+        <option value="vtr4">P3 · vtr4</option>
+        <option value="vtr_p1">P1 · vtr_p1</option>
+        <option value="vtr_p2">P2 · vtr_p2</option>
+        <option value="vtr_p3">P3 · vtr_p3</option>
+      </select></label>
+      <label>Timecode frame count<select name="frameRate">
+        <option value="24">24</option><option value="25">25</option><option value="30">30</option>
+        <option value="50">50</option><option value="60">60</option>
+      </select></label>
+      <div class="pco-actions">
+        <button type="submit">Save connection</button>
+        <button type="button" data-test-t2>Test connection</button>
+        <button type="button" data-remove-t2>Remove connection</button>
+      </div>
+    </form>
+    <p class="hint" role="status"></p>
+    <p class="hint">Load the clip on the T2, mark its running-order item as a video, choose Grass Valley T2, and link the loaded clip.</p>`;
+  const t2Form = t2Setup.querySelector('form');
+  const t2Status = t2Setup.querySelector('[role=status]');
+  const t2Test = t2Form.querySelector('[data-test-t2]');
+  const t2Remove = t2Form.querySelector('[data-remove-t2]');
+  const showT2Settings = () => {
+    const config = data.grassValleyT2;
+    t2Form.elements.host.value = config?.host ?? '';
+    t2Form.elements.channel.value = config?.channel ?? 'vtr2';
+    t2Form.elements.frameRate.value = config?.frameRate ?? '30';
+    t2Test.disabled = t2Remove.disabled = !config;
+  };
+  showT2Settings();
+  async function saveT2Settings(config) {
+    data = await api('/api/grass-valley-t2/settings', config);
+    showT2Settings();
+    updateService();
+    t2Status.textContent = data.grassValleyT2 ? 'Grass Valley T2 connection saved.' : 'Grass Valley T2 connection removed.';
+  }
+  t2Form.addEventListener('submit', event => {
+    event.preventDefault();
+    action(event.submitter ?? t2Form.querySelector('[type=submit]'), () => saveT2Settings({
+      host: t2Form.elements.host.value,
+      channel: t2Form.elements.channel.value,
+      frameRate: Number(t2Form.elements.frameRate.value),
+    }));
+  });
+  t2Test.onclick = () => action(t2Test, async () => {
+    t2Status.textContent = '';
+    await api('/api/grass-valley-t2/test', {});
+    t2Status.textContent = 'Connected to the Grass Valley T2 player.';
+  });
+  t2Remove.onclick = () => saveT2Settings({ host: '' }).catch(error => toast(error.message, true));
   const openProPicker = createProPresenterPicker(app, {
     request: api,
     linked(value) {
@@ -273,15 +370,22 @@ function renderAdmin() {
   document.querySelector('#running-order').addEventListener('click', event => {
     const button = event.target.closest('button[data-advance]');
     if (button) action(button, async () => { data = await api('/api/demo/advance', { itemId: button.dataset.advance }); updateService(); });
-    const link = event.target.closest('button[data-pro-link], button[data-pro-unlink]');
+    const link = event.target.closest('button[data-pro-link], button[data-t2-link], button[data-video-unlink]');
     if (!link) return;
-    const itemId = link.closest('[data-item]').dataset.item;
+    const row = link.closest('[data-item]');
+    const itemId = row.dataset.item;
     if (link.hasAttribute('data-pro-link')) { void pickVideo(itemId); return; }
     action(link, async () => {
-      data = await api('/api/overrides', { itemId, video: true, source: 'auto', mediaId: '' });
-      toast('ProPresenter video unlinked.');
+      if (link.hasAttribute('data-t2-link')) {
+        const { id: serviceId, timeId } = data.service;
+        data = await api('/api/grass-valley-t2/link', { serviceId, timeId, itemId });
+        toast(`Linked ${data.linkedVideoName}.`);
+      } else {
+        data = await api('/api/overrides', { itemId, video: true, source: row.querySelector('[name=source]').value, mediaId: '' });
+        toast('Video clip unlinked.');
+      }
       updateService();
-    });
+  });
   });
   document.querySelector('#running-order').addEventListener('change', event => {
     const row = event.target.closest('[data-item]'); if (!row) return;
@@ -306,6 +410,7 @@ function renderAdmin() {
   events = new EventSource('/api/events');
   events.addEventListener('state', async event => {
     const view = JSON.parse(event.data); stage.update(view); picker.status(view); updateStatus(view);
+    showMessageStatus(view.stageMessage);
     const signature = JSON.stringify([view.service ? { ...view.service, lastSuccessAt: null } : null, view.overrides, view.people]);
     if (signature !== refreshSignature && !refreshing) {
       refreshing = true;
@@ -338,7 +443,15 @@ function updateService() {
   container.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Item / person / description</th><th>Minutes</th><th>Video</th><th>Video source</th><th>${data.service.source === 'sample' ? 'Sample controls' : 'PCO Live'}</th></tr></thead><tbody>${data.service.items.map((item, index) => {
     const current = item.id === data.service.currentItemId;
     const override = data.overrides[overrideKey(data.service.id, item.id)] || { video: false, source: 'auto' };
-    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td><select name="source" aria-label="${escapeHTML(item.title)} video source" ${override.video ? '' : 'disabled'}><option value="auto" ${override.source === 'auto' ? 'selected' : ''}>Auto · estimate until linked</option><option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only · external player</option></select>${override.video && override.source === 'auto' ? `<div class="pco-actions pro-video-actions"><button type="button" data-pro-link ${data.propresenter ? '' : 'disabled'}>${override.mediaId ? 'Change clip' : 'Choose clip'}</button>${override.mediaId ? '<button type="button" data-pro-unlink>Unlink</button>' : ''}</div>${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}` : ''}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
+    const isT2 = override.source === 't2';
+    const videoActions = override.video && override.source !== 'estimate' ? `
+      <div class="pco-actions pro-video-actions">
+        ${isT2
+          ? `<button type="button" data-t2-link ${data.grassValleyT2 ? '' : 'disabled'}>Link loaded T2 clip</button>`
+          : `<button type="button" data-pro-link ${data.propresenter ? '' : 'disabled'}>${override.mediaId ? 'Change clip' : 'Choose clip'}</button>`}
+        ${override.mediaId ? '<button type="button" data-video-unlink>Unlink</button>' : ''}
+      </div>` : '';
+    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td><select name="source" aria-label="${escapeHTML(item.title)} video source" ${override.video ? '' : 'disabled'}><option value="auto" ${override.source === 'auto' ? 'selected' : ''}>ProPresenter · estimate until linked</option><option value="t2" ${isT2 ? 'selected' : ''}>Grass Valley T2</option><option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only</option></select>${videoActions}${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
   }).join('')}</tbody></table></div><p class="hint table-note">${data.service.source === 'sample' ? 'Sample controls affect this preview and TV display only.' : 'This running order is read-only. Advance items in PCO Live; changes sync automatically.'}</p>`;
 }
 

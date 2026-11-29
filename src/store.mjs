@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { initialState } from './model.mjs';
+import { activeStageMessage, initialState } from './model.mjs';
 
 export class Store {
   constructor(directory) {
@@ -31,6 +31,7 @@ export class Store {
   update(edit) {
     const next = structuredClone(this.state);
     edit(next);
+    if (next.stageMessage && !activeStageMessage(next)) next.stageMessage = null;
     this.save(next);
     return next;
   }
