@@ -1,0 +1,190 @@
+import { isIPv4 } from 'node:net';
+import { itemOverride, STALE_AFTER_MS } from './model.mjs';
+
+const CURRENT = '/v1/transport/presentation/current';
+const POSITION = '/v1/transport/presentation/time';
+const PLAYLISTS = '/v1/media/playlists';
+const PLAYLIST = '/v1/media/playlist/';
+const POLL_MS = 1000;
+const REQUEST_MS = 2000;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const fail = (message, status) => Object.assign(new Error(message), { status });
+
+export function proPresenterAddress(host, port) {
+  if (typeof host !== 'string' || !isIPv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  const [a, b] = host.split('.').map(Number);
+  if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return `http://${host}:${port}`;
+  return null;
+}
+
+function video(payload) {
+  const duration = payload?.duration ?? payload?.length;
+  if (payload?.audio_only !== false || typeof payload.is_playing !== 'boolean' ||
+      typeof payload.uuid !== 'string' || !UUID.test(payload.uuid) ||
+      !Number.isFinite(duration) || duration <= 0 || duration > 86400) return null;
+  return { mediaId: payload.uuid.toLowerCase(), playing: payload.is_playing, duration,
+    name: typeof payload.name === 'string' ? payload.name.slice(0, 160) : '' };
+}
+
+export class ProPresenter {
+  constructor(store, { publish, fetchImpl = fetch, now = Date.now } = {}) {
+    this.store = store;
+    this.publish = publish;
+    this.fetch = fetchImpl;
+    this.now = now;
+    this.stopped = new AbortController();
+    this.timer = setInterval(() => { void this.poll(); }, POLL_MS);
+    this.timer.unref();
+  }
+
+  address() {
+    const { host, port } = this.store.state.propresenter ?? {};
+    return proPresenterAddress(host, port);
+  }
+
+  context() {
+    const address = this.address();
+    const { service } = this.store.state;
+    if (!address || !service?.currentItemId || !service.liveStart) return null;
+    if (service.source === 'pco' && (!service.connected ||
+        !(this.now() - Date.parse(service.lastSuccessAt) <= STALE_AFTER_MS))) return null;
+    const { video, source, mediaId } = itemOverride(this.store.state, service.currentItemId);
+    if (!video || source === 'estimate' || typeof mediaId !== 'string' || !UUID.test(mediaId)) return null;
+    return { address, itemId: service.currentItemId, mediaId,
+      key: JSON.stringify([address, service.id, service.timeId, service.currentItemId, service.liveStart, mediaId]) };
+  }
+
+  signal() {
+    return AbortSignal.any([this.stopped.signal, AbortSignal.timeout(REQUEST_MS)]);
+  }
+
+  async read(address, path, signal, limit = 8192) {
+    const response = await this.fetch(address + path, { method: 'GET', redirect: 'error', signal });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 404) return null;
+      throw new Error('ProPresenter request failed');
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body ?? []) {
+      size += chunk.length;
+      if (size > limit) throw new Error('ProPresenter response is too large');
+      chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  }
+
+  async catalog(address, path, signal) {
+    if (!address) throw fail('Save the ProPresenter IP address and port first.', 400);
+    try {
+      return await this.read(address, path, signal, 262144);
+    } catch {
+      throw fail('Could not load the ProPresenter media library. Check its network connection.', 502);
+    }
+  }
+
+  async playlists(address) {
+    const result = await this.catalog(address, PLAYLISTS, this.signal());
+    if (!Array.isArray(result)) throw fail('ProPresenter did not return its media playlists.', 502);
+    const playlists = new Map();
+    const visit = (nodes, folder = '') => {
+      for (const node of nodes) {
+        const { uuid, name } = node?.id ?? {};
+        const label = [folder, typeof name === 'string' ? name.slice(0, 160) : 'Untitled'].filter(Boolean).join(' / ').slice(-320);
+        if (node?.type === 'group' && Array.isArray(node.children)) visit(node.children, label);
+        if (node?.type === 'playlist' && typeof uuid === 'string' && UUID.test(uuid)) {
+          playlists.set(uuid.toLowerCase(), { id: uuid.toLowerCase(), name: label });
+        }
+      }
+    };
+    visit(result);
+    return [...playlists.values()];
+  }
+
+  async clips(address, playlistId) {
+    if (typeof playlistId !== 'string' || !UUID.test(playlistId)) throw fail('Choose a ProPresenter media playlist.', 400);
+    const signal = AbortSignal.any([this.stopped.signal, AbortSignal.timeout(5000)]);
+    const clips = new Map();
+    for (let start = 0; start < 2000; start += 100) {
+      const result = await this.catalog(address, `${PLAYLIST}${playlistId}?start=${start}`, signal);
+      if (!Array.isArray(result?.items)) throw fail('ProPresenter did not return the selected playlist.', 502);
+      for (const item of result.items) {
+        const { uuid, name } = item?.id ?? {};
+        if (item?.type !== 'video' || typeof uuid !== 'string' || !UUID.test(uuid)) continue;
+        const mediaId = uuid.toLowerCase();
+        clips.set(mediaId, { mediaId, name: typeof name === 'string' ? name.slice(0, 160) : 'Untitled video',
+          duration: Number.isFinite(item.duration) && item.duration >= 0 ? item.duration : null });
+      }
+      if (result.items.length < 100) return [...clips.values()];
+    }
+    throw fail('This playlist is too large. Choose a smaller playlist or link the current video.', 502);
+  }
+
+  async capture(address) {
+    if (!address) throw fail('Save the ProPresenter IP address and port first.', 400);
+    if (!this.capturePending) {
+      this.capturePending = this.read(address, CURRENT, this.signal())
+        .then(video)
+        .catch(() => { throw fail('Could not read ProPresenter. Check its network settings and connection.', 502); })
+        .finally(() => { this.capturePending = null; });
+    } else {
+      throw fail('Another ProPresenter video is being linked. Try again shortly.', 409);
+    }
+    const clip = await this.capturePending;
+    if (this.stopped.signal.aborted) throw fail('The ProPresenter connection is stopping.', 503);
+    if (!clip) throw fail('Play a video on ProPresenter’s presentation layer, then try again.', 409);
+    return clip;
+  }
+
+  async test() {
+    const address = this.address();
+    if (!address) throw fail('Save the ProPresenter IP address and port first.', 400);
+    try {
+      const result = await this.read(address, '/version', this.signal());
+      if (result?.api_version !== 'v1') throw new Error('Unsupported API');
+    } catch {
+      throw fail('Could not connect to the ProPresenter v1 API. Check its network settings and port.', 502);
+    }
+  }
+
+  playback() {
+    return this.frame && this.context()?.key === this.frame.key ? this.frame.data : null;
+  }
+
+  async poll() {
+    if (this.busy || this.stopped.signal.aborted) return;
+    const context = this.context();
+    let data = null;
+    if (context) {
+      this.busy = true;
+      try {
+        const signal = this.signal();
+        const before = video(await this.read(context.address, CURRENT, signal));
+        if (before && before.mediaId === context.mediaId.toLowerCase()) {
+          const position = await this.read(context.address, POSITION, signal);
+          const observedAt = new Date(this.now()).toISOString();
+          const after = video(await this.read(context.address, CURRENT, signal));
+          if (Number.isFinite(position) && position >= 0 && after?.mediaId === before.mediaId &&
+              after.duration === before.duration && after.playing === before.playing) {
+            data = { connected: true, identified: true, ambiguous: false, itemId: context.itemId,
+              mediaId: context.mediaId, observedAt, remaining: Math.max(0, after.duration - position), playing: after.playing };
+          }
+        }
+      } catch {
+        // A failed or inconsistent sample leaves the existing estimate in charge.
+      } finally {
+        this.busy = false;
+      }
+    }
+    if (this.stopped.signal.aborted || this.context()?.key !== context?.key) return;
+    const previous = this.frame;
+    this.frame = data ? { key: context.key, data } : null;
+    if (data || previous) this.publish?.();
+  }
+
+  close() {
+    clearInterval(this.timer);
+    this.stopped.abort();
+  }
+}

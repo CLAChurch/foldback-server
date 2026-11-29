@@ -2,11 +2,13 @@ import { createStage } from '/stage.mjs';
 import { durationText, localTime, overrideKey, STALE_AFTER_MS } from '/lib/model.mjs';
 import { renderPlanningCenter } from '/pco.mjs';
 import { createServicePicker } from '/service-picker.mjs';
+import { createProPresenterPicker } from '/propresenter.mjs';
 const app = document.querySelector('#app');
 let data;
 let stage;
 let events;
 let picker;
+let navigation;
 let refreshing = false;
 let refreshSignature = '';
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -46,23 +48,57 @@ function renderLogin(configured) {
 }
 
 function renderAdmin() {
-  app.innerHTML = `<div class="admin-shell"><aside class="sidebar"><a class="brand" href="/admin"><span class="brand-icon">F</span> FOLDBACK</a><div class="campus-chip"><span class="eyebrow">YOUR CAMPUS</span><strong id="campus-name"></strong></div><nav aria-label="Control panel"><a href="#service" class="active">Service preview</a><a href="#campus-settings">Campus setup</a><a href="#connections">Connections</a><a href="#access">Password</a></nav><div class="sidebar-bottom"><span>BC PACIFIC</span><strong>UTC−7, year-round</strong><button id="logout" class="text-button">Log out</button></div></aside><div class="workspace"><header><div><div class="eyebrow">PRODUCER CONTROL PANEL</div><h1>Service preview</h1></div><a class="button primary" href="/display" target="_blank" rel="noopener">Open TV display</a></header><section id="service" class="service-toolbar"><div><span class="status-pill">SAMPLE MODE</span><strong id="service-title">No service selected</strong><span id="service-end"></span></div><button id="load-sample">Load sample service</button></section><section class="panel service-picker-panel" id="service-picker"></section><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section><div class="settings-grid"><section class="panel" id="campus-settings"><div class="eyebrow">SAVED ON THIS SERVER</div><h2>Campus setup</h2><form id="settings-form"><label>Campus name<input name="campus" required maxlength="60"></label><label>Foldback output<select name="output"><option value="direct">Direct HDMI or DisplayPort</option><option value="propresenter">ProPresenter routing</option></select></label><p class="hint">On the installed appliance, the TV starts automatically in direct mode. ProPresenter mode stops the local renderer and keeps the display URL available.</p><label>Resolve item person from<select name="personMode"><option value="scheduled-fallback">Scheduled person, then item note</option><option value="scheduled">Scheduled person only</option><option value="note">Item note only</option></select></label><label>Person item-note field<input name="personNote" maxlength="80" placeholder="Person"></label><label>Preferred network<select name="networkPreference"><option value="ethernet">Wired Ethernet</option><option value="wifi">Wi-Fi</option></select></label><p class="hint">On the installed server, use the local console and sudo nmtui to connect Ethernet or Wi-Fi. The preference here is saved for campus setup.</p><div class="timezone-field"><span>Campus clock</span><strong>BC Pacific · UTC−7 year-round</strong></div><button class="primary" type="submit">Save campus settings</button></form></section><div class="right-stack"><section class="panel" id="connections"><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div class="connection-row"><strong>ProPresenter playback</strong><span class="status-tag">Optional</span></div><p class="hint">Current Mac and Windows releases are the target. Campus connection and media-identification testing are still needed. Until then, flagged videos use the planned-duration estimate.</p><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel" id="access"><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section></div></div><footer>Campus Foldback <span>Read-only PCO sync · Advance items in PCO Live</span></footer></div></div>`;
-  document.querySelector('.sidebar nav').insertAdjacentHTML('beforeend', '<a href="#updates">Updates</a>');
+  app.innerHTML = `<div class="admin-shell"><aside class="sidebar"><a class="brand" href="/admin"><span class="brand-icon">F</span> FOLDBACK</a><div class="campus-chip"><span class="eyebrow">YOUR CAMPUS</span><strong id="campus-name"></strong></div><nav aria-label="Control panel">
+      <a href="#service">Service preview</a>
+      <a href="#campus-settings">Campus setup</a>
+      <a href="#connections">Connections</a>
+      <a href="#updates">Updates</a>
+      <a href="#access">Password</a>
+    </nav><div class="sidebar-bottom"><span>BC PACIFIC</span><strong>UTC−7, year-round</strong><button id="logout" class="text-button">Log out</button></div></aside><main class="workspace"><header><div><div class="eyebrow">PRODUCER CONTROL PANEL</div><h1 id="page-title">Service preview</h1></div><a class="button primary" href="/display" target="_blank" rel="noopener">Open TV display</a></header>
+    <section id="service" data-page hidden><div class="service-toolbar"><div><span class="status-pill">SAMPLE MODE</span><strong id="service-title">No service selected</strong><span id="service-end"></span></div><button id="load-sample">Load sample service</button></div><section class="panel service-picker-panel" id="service-picker"></section><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section></section>
+    <section class="panel admin-settings-page" id="campus-settings" data-page hidden><form id="settings-form"><label>Campus name<input name="campus" required maxlength="60"></label><label>Foldback output<select name="output"><option value="direct">Direct HDMI or DisplayPort</option><option value="propresenter">ProPresenter routing</option></select></label><p class="hint">On the installed appliance, the TV starts automatically in direct mode. ProPresenter mode stops the local renderer and keeps the display URL available.</p><label>Resolve item person from<select name="personMode"><option value="scheduled-fallback">Scheduled person, then item note</option><option value="scheduled">Scheduled person only</option><option value="note">Item note only</option></select></label><label>Person item-note field<input name="personNote" maxlength="80" placeholder="Person"></label><label>Preferred network<select name="networkPreference"><option value="ethernet">Wired Ethernet</option><option value="wifi">Wi-Fi</option></select></label><p class="hint">On the installed server, use the local console and sudo nmtui to connect Ethernet or Wi-Fi. The preference here is saved for campus setup.</p><div class="timezone-field"><span>Campus clock</span><strong>BC Pacific · UTC−7 year-round</strong></div><button class="primary" type="submit">Save campus settings</button></form></section>
+    <section class="panel admin-settings-page" id="connections" data-page hidden><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div id="propresenter-setup"></div><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel admin-settings-page" id="access" data-page hidden><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section>
+    <footer>Campus Foldback <span>Read-only PCO sync · Advance items in PCO Live</span></footer></main></div>`;
   document.querySelector('#access').insertAdjacentHTML('beforebegin', `
-    <section class="panel" id="updates">
-      <h2>Server updates</h2>
+    <section class="panel admin-settings-page" id="updates" data-page hidden>
       <p class="hint">Installed version <strong id="installed-version"></strong></p>
       <button type="button" id="check-updates">Check for updates</button>
-      <p class="hint" role="status" id="update-status"></p>
+      <p class="hint" role="status" id="update-status" hidden></p>
       <div id="update-details" hidden>
         <a id="update-release" target="_blank" rel="noopener">Open GitHub release</a>
         <p class="hint" id="update-command"></p>
       </div>
     </section>`);
+  const pages = [...document.querySelectorAll('.workspace > [data-page]')];
+  const menu = [...document.querySelectorAll('.sidebar nav a')];
+  const heading = document.querySelector('#page-title');
+  heading.tabIndex = -1;
+  function showPage(focus = false) {
+    const destination = document.getElementById(location.hash.slice(1));
+    const page = destination?.closest('[data-page]') ?? pages[0];
+    for (const section of pages) section.hidden = section !== page;
+    for (const link of menu) {
+      const selected = link.hash === `#${page.id}`;
+      link.classList.toggle('active', selected);
+      if (selected) {
+        link.setAttribute('aria-current', 'page');
+        heading.textContent = link.textContent;
+      } else {
+        link.removeAttribute('aria-current');
+      }
+    }
+    if (focus) heading.focus({ preventScroll: true });
+    if (destination && destination !== page && page.contains(destination)) destination.scrollIntoView();
+    else window.scrollTo(0, 0);
+  }
+  navigation = new AbortController();
+  window.addEventListener('hashchange', () => showPage(true), { signal: navigation.signal });
+  showPage();
   document.querySelector('#installed-version').textContent = data.system.version;
   const updateStatusText = document.querySelector('#update-status');
   const updateDetails = document.querySelector('#update-details');
   document.querySelector('#check-updates').onclick = event => action(event.currentTarget, async () => {
+    updateStatusText.hidden = false;
     updateStatusText.textContent = 'Checking GitHub…';
     updateDetails.hidden = true;
     try {
@@ -85,10 +121,63 @@ function renderAdmin() {
     changed(value) { data = value; updateService(); showPco(); },
   });
   showPco();
+  const proSetup = document.querySelector('#propresenter-setup');
+  proSetup.innerHTML = `
+    <div class="connection-row"><strong>ProPresenter playback</strong></div>
+    <p class="hint">Enable Network in ProPresenter and use the IP and API port shown there.</p>
+    <form>
+      <label>ProPresenter IPv4 address<input name="host" placeholder="192.168.1.20" required></label>
+      <label>API port<input name="port" type="number" min="1" max="65535" required></label>
+      <div class="pco-actions">
+        <button type="submit">Save connection</button>
+        <button type="button" data-test-pro>Test connection</button>
+        <button type="button" data-remove-pro>Remove connection</button>
+      </div>
+    </form>
+    <p class="hint" role="status"></p>
+    <p class="hint">Flag a running-order item as video and choose its clip from a ProPresenter media playlist.</p>`;
+  const proForm = proSetup.querySelector('form');
+  const proStatus = proSetup.querySelector('[role=status]');
+  const showProSettings = () => {
+    proForm.elements.host.value = data.propresenter?.host ?? '';
+    proForm.elements.port.value = data.propresenter?.port ?? '50001';
+    proForm.querySelector('[data-test-pro]').disabled = !data.propresenter;
+    proForm.querySelector('[data-remove-pro]').disabled = !data.propresenter;
+  };
+  showProSettings();
+  async function saveProSettings(host, port) {
+    data = await api('/api/propresenter/settings', { host, port });
+    showProSettings();
+    updateService();
+    proStatus.textContent = data.propresenter ? 'ProPresenter address saved.' : 'ProPresenter connection removed.';
+  }
+  proForm.addEventListener('submit', event => {
+    event.preventDefault();
+    action(event.submitter ?? proForm.querySelector('[type=submit]'),
+      () => saveProSettings(proForm.elements.host.value, proForm.elements.port.valueAsNumber));
+  });
+  proForm.querySelector('[data-test-pro]').onclick = event => action(event.currentTarget, async () => {
+    proStatus.textContent = '';
+    await api('/api/propresenter/test', {});
+    proStatus.textContent = 'Connected to the ProPresenter API.';
+  });
+  proForm.querySelector('[data-remove-pro]').onclick = () => saveProSettings('', 0)
+    .catch(error => toast(error.message, true));
+  const openProPicker = createProPresenterPicker(app, {
+    request: api,
+    linked(value) {
+      data = value;
+      updateService();
+      toast(value.linkedVideoName ? `Linked ${value.linkedVideoName}.` : 'ProPresenter video linked.');
+    },
+  });
+  const pickVideo = itemId => {
+    const { id: serviceId, timeId, items } = data.service;
+    return openProPicker({ itemId, serviceId, timeId }, items.find(item => item.id === itemId)?.title ?? '');
+  };
   picker = createServicePicker(document.querySelector('#service-picker'), {
     request: api, toast, changed(value) { data = value; updateService(); },
   });
-  if (!data.pco.configured && !data.pco.deferred) requestAnimationFrame(() => document.querySelector('#connections').scrollIntoView());
   document.querySelector('#preview').addEventListener('overflowchange', event => {
     const warning = document.querySelector('#overflow-warning');
     warning.hidden = !event.detail;
@@ -130,19 +219,33 @@ function renderAdmin() {
   document.querySelector('#running-order').addEventListener('click', event => {
     const button = event.target.closest('button[data-advance]');
     if (button) action(button, async () => { data = await api('/api/demo/advance', { itemId: button.dataset.advance }); updateService(); });
+    const link = event.target.closest('button[data-pro-link], button[data-pro-unlink]');
+    if (!link) return;
+    const itemId = link.closest('[data-item]').dataset.item;
+    if (link.hasAttribute('data-pro-link')) { void pickVideo(itemId); return; }
+    action(link, async () => {
+      data = await api('/api/overrides', { itemId, video: true, source: 'auto', mediaId: '' });
+      toast('ProPresenter video unlinked.');
+      updateService();
+    });
   });
   document.querySelector('#running-order').addEventListener('change', event => {
     const row = event.target.closest('[data-item]'); if (!row) return;
     const itemId = row.dataset.item;
+    const toggleVideo = event.target.name === 'video' && event.target.checked;
     action(event.target, async () => {
       if (event.target.name === 'duration') {
         const minutes = Number(event.target.value);
         if (!Number.isFinite(minutes) || minutes < 0 || !Number.isInteger(minutes * 60)) throw new Error('Enter a duration in minutes, in whole seconds.');
         data = await api('/api/demo/duration', { itemId, duration: Math.round(minutes * 60) });
       } else {
-        data = await api('/api/overrides', { itemId, video: row.querySelector('[name=video]').checked, source: row.querySelector('[name=source]').value, mediaId: '' });
+        data = await api('/api/overrides', { itemId, video: row.querySelector('[name=video]').checked, source: row.querySelector('[name=source]').value });
       }
       updateService();
+      if (toggleVideo && data.propresenter) {
+        const { source, mediaId } = data.overrides[overrideKey(data.service.id, itemId)];
+        if (source === 'auto' && !mediaId) void pickVideo(itemId);
+      }
     });
   });
   updateService();
@@ -181,11 +284,12 @@ function updateService() {
   container.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Item / person / description</th><th>Minutes</th><th>Video</th><th>Video source</th><th>${data.service.source === 'sample' ? 'Sample controls' : 'PCO Live'}</th></tr></thead><tbody>${data.service.items.map((item, index) => {
     const current = item.id === data.service.currentItemId;
     const override = data.overrides[overrideKey(data.service.id, item.id)] || { video: false, source: 'auto' };
-    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td><select name="source" aria-label="${escapeHTML(item.title)} video source" ${override.video ? '' : 'disabled'}><option value="auto" ${override.source === 'auto' ? 'selected' : ''}>Auto · estimate until linked</option><option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only · external player</option></select></td><td>${data.service.source !== 'sample' ? `<span class="muted">${current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
+    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td><select name="source" aria-label="${escapeHTML(item.title)} video source" ${override.video ? '' : 'disabled'}><option value="auto" ${override.source === 'auto' ? 'selected' : ''}>Auto · estimate until linked</option><option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only · external player</option></select>${override.video && override.source === 'auto' ? `<div class="pco-actions pro-video-actions"><button type="button" data-pro-link ${data.propresenter ? '' : 'disabled'}>${override.mediaId ? 'Change clip' : 'Choose clip'}</button>${override.mediaId ? '<button type="button" data-pro-unlink>Unlink</button>' : ''}</div>${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}` : ''}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
   }).join('')}</tbody></table></div><p class="hint table-note">${data.service.source === 'sample' ? 'Sample controls affect this preview and TV display only.' : 'This running order is read-only. Advance items in PCO Live; changes sync automatically.'}</p>`;
 }
 
 async function boot() {
+  navigation?.abort(); navigation = null;
   events?.close(); events = null; picker?.destroy(); picker = null; stage?.destroy(); stage = null; refreshSignature = '';
   const status = await api('/api/auth/status');
   if (!status.configured || !status.loggedIn) return renderLogin(status.configured);

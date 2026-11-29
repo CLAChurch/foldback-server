@@ -52,7 +52,7 @@ Use a non-production PCO test plan/time under the church account. Record the cam
 3. Check direct-person, team-position, unconfirmed/declined/split-time assignments and the chosen Person-note category. Confirm the real API's scheduling fields match the documented mapping.
 4. Close/log out of the producer panel. Advance in PCO and verify the independent TV changes. Restart the server mid-item and verify the same original start is recovered.
 5. Simulate Internet loss during a flagged video. Confirm stale warning, continuing estimate, retained overrides and automatic recovery. Confirm completion and a switch to another gathering do not leave a false live countdown.
-6. Test ProPresenter web-fill routing and direct HDMI/DisplayPort on the actual hardware separately. The playback telemetry connector is still unimplemented.
+6. Test linked ProPresenter playback timing with a flagged item in a test plan. Test the ProPresenter web-fill route and direct HDMI/DisplayPort on the actual hardware separately.
 
 ## Official references
 

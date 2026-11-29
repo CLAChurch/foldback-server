@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, createDisplayHandler } from '../src/server.mjs';
 import { Store } from '../src/store.mjs';
+import { clocks } from '../src/model.mjs';
 import { PcoFixture, SELECTION } from './fixtures/pco.mjs';
 
 async function setup(t, options = {}) {
@@ -111,6 +112,120 @@ test('update check handles an unavailable GitHub and shows when no newer package
   const recovered = await send(path, {}, cookie);
   assert.equal(recovered.status, 200);
   assert.equal(recovered.body.update, null);
+});
+
+test('ProPresenter can link a specific video and falls back for other media or a lost connection', async t => {
+  const mediaId = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5d';
+  const otherId = 'ad19b83b-ee4d-4cfe-9280-220cc9330264';
+  const playlistId = 'c49a250a-3e32-4c26-a220-46d6596426b5';
+  let clip = { uuid: mediaId, name: 'Welcome video', duration: 120, audio_only: false, is_playing: true };
+  let position = 40;
+  let offline = false;
+  let switchDuringSample = false;
+  const calls = [];
+  const { app, send, auth, directory } = await setup(t, {
+    proPresenterFetch: async (url, options) => {
+      calls.push(url);
+      assert.equal(options.method, 'GET');
+      assert.equal(options.redirect, 'error');
+      const { pathname: path, searchParams } = new URL(url);
+      if (offline) throw new Error('network failure');
+      if (path === '/version') return Response.json({ api_version: 'v1' });
+      if (path === '/v1/media/playlists') return Response.json([{
+        id: { name: 'Sunday' }, type: 'group', children: [{
+          id: { uuid: playlistId, name: 'Service clips' }, type: 'playlist',
+        }],
+      }]);
+      if (path === `/v1/media/playlist/${playlistId}`) {
+        const audio = { id: { uuid: otherId, name: 'Music bed' }, type: 'audio' };
+        return Response.json({ items: searchParams.get('start') === '0'
+          ? Array.from({ length: 100 }, () => audio)
+          : [{ id: { uuid: mediaId, name: 'Welcome video' }, type: 'video', duration: 120 }] });
+      }
+      if (path.endsWith('/time')) {
+        if (switchDuringSample) clip.uuid = otherId;
+        return Response.json(position);
+      }
+      assert.equal(path, '/v1/transport/presentation/current');
+      return Response.json(clip);
+    },
+  });
+  const settings = '/api/propresenter/settings';
+  const configuration = { host: '172.16.50.30', port: 50001 };
+  assert.equal((await send(settings, configuration)).status, 401);
+  const cookie = await auth();
+  for (const host of ['127.0.0.1', '169.254.169.254', 'example.com', '172.16.50.30/path', '8.8.8.8']) {
+    assert.equal((await send(settings, { ...configuration, host }, cookie)).status, 400);
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await send(settings, configuration, cookie)).status, 200);
+  assert.equal((await send('/api/propresenter/test', {}, cookie)).status, 200);
+  const sample = (await send('/api/demo/load', {}, cookie)).body.service;
+  const item = { itemId: 'welcome', video: true, source: 'auto' };
+  const link = { itemId: 'welcome', serviceId: sample.id, timeId: sample.timeId };
+  assert.equal((await send('/api/propresenter/link', link, cookie)).status, 409);
+  await send('/api/overrides', item, cookie);
+  const playlists = await send('/api/propresenter/playlists', {}, cookie);
+  assert.deepEqual(playlists.body.choices, [{ id: playlistId, name: 'Sunday / Service clips' }]);
+  assert.equal((await send('/api/propresenter/clips', { playlistId: 'active/trigger' }, cookie)).status, 400);
+  const clips = await send('/api/propresenter/clips', { playlistId }, cookie);
+  assert.deepEqual(clips.body.choices, [{ mediaId, name: 'Welcome video', duration: 120 }]);
+  assert.equal((await send('/api/propresenter/link', { ...link, playlistId, mediaId: otherId }, cookie)).status, 409);
+  const linked = await send('/api/propresenter/link', { ...link, playlistId, mediaId }, cookie);
+  assert.equal(linked.status, 200);
+  assert.equal(linked.body.linkedVideoName, 'Welcome video');
+  assert.equal(linked.body.view.overrides.welcome.mediaId, mediaId);
+  assert.equal(linked.body.view.overrides.welcome.mediaName, undefined);
+
+  const display = async () => (await send('/api/display')).body;
+  await app.propresenter.poll();
+  let view = await display();
+  assert.equal(view.propresenter, undefined);
+  assert.equal(view.playback.remaining, 80);
+  assert.equal(clocks(view).label, 'Video remaining');
+  assert.equal(clocks(view, Date.parse(view.playback.observedAt) + 2000).remaining, 78);
+  clip.is_playing = false;
+  position = 110;
+  await app.propresenter.poll();
+  view = await display();
+  assert.equal(clocks(view, view.serverTime + 5000).remaining, 10);
+  position = 120;
+  await app.propresenter.poll();
+  assert.equal(clocks(await display()).remaining, 0);
+
+  switchDuringSample = true;
+  await app.propresenter.poll();
+  assert.equal(clocks(await display()).label, 'Video estimate');
+  const fallback = await display();
+  const later = Date.parse(fallback.service.liveStart) + 90000;
+  assert.equal(clocks(fallback, later).remaining, 210);
+  switchDuringSample = false;
+  await app.propresenter.poll();
+  assert.equal((await display()).playback, null);
+  clip = { ...clip, uuid: mediaId, audio_only: true };
+  await app.propresenter.poll();
+  assert.equal((await display()).playback, null);
+  clip.audio_only = false;
+  assert.equal((await send('/api/propresenter/link', link, cookie)).status, 200);
+  await app.propresenter.poll();
+  assert.equal(clocks(await display()).label, 'Video remaining');
+  offline = true;
+  await app.propresenter.poll();
+  assert.equal(clocks(await display()).label, 'Video estimate');
+  offline = false;
+
+  await send('/api/overrides', { ...item, source: 'estimate' }, cookie);
+  await app.propresenter.poll();
+  assert.equal((await display()).playback, null);
+  await send('/api/overrides', item, cookie);
+  await app.propresenter.poll();
+  assert.equal(clocks(await display()).label, 'Video remaining');
+  const saved = JSON.parse(readFileSync(join(directory, 'state.json'), 'utf8'));
+  assert.equal(saved.playback, null);
+  assert.deepEqual(saved.propresenter, configuration);
+  await send('/api/auth/logout', {}, cookie);
+  assert.equal(clocks(await display()).label, 'Video remaining');
+  assert.ok(calls.every(url => url.startsWith('http://172.16.50.30:50001/')));
 });
 
 test('simultaneous first-setup requests cannot overwrite the campus password', async t => {

@@ -1,6 +1,6 @@
 # Remaining production work
 
-This repository includes the application and a Debian 13 offline appliance-image build. PCO Live synchronization is implemented; real-account/hardware validation and ProPresenter playback remain pending. The resulting installer is for pilot evaluation, not a replacement for the operational foldback system yet.
+This repository includes the application and a Debian 13 offline appliance-image build. PCO Live synchronization and ProPresenter playback telemetry are implemented. The installer is for pilot evaluation while real-account, installed ProPresenter and physical hardware validation continues.
 
 ## Planning Center: account-backed validation
 
@@ -19,8 +19,7 @@ Follow [PCO-LIVE.md](PCO-LIVE.md) for details and account-backed acceptance chec
 - Target the current releases on Mac and Windows, as confirmed by Graham. Record Abby's exact build and platform when connecting, and verify the installed API behavior. Version information is no longer an outstanding prerequisite from Graham.
 - Test a stage-layout shape with a web-page fill pointing at the server's `/display` URL, following Renewed Vision's documented stage-screen support. Confirm the embedded browser loads the page and event stream, then assign that layout to the second foldback output.
 - Demonstrate the stable stage URL through the actual second-foldback routing on the Mac and Windows installations. Web rendering, frame policy, and output behavior must be proven on installed versions; a browser screenshot does not prove ProPresenter compatibility.
-- Only enable actual remaining time when a uniquely mapped active video matches the current PCO item. Follow pause/seek/finish, expire old telemetry, fall back to original-start estimates after loss, and reject unrelated loops. Do not guess based on file names alone.
-- Preserve estimate-only mode for Langley's iDDR T2 and other external playback.
+- Link a test clip to a test plan item. Verify that the live countdown follows pause, seek and finish, and that unrelated loops, loss of connection and a PCO item change return the display to the appropriate estimate. Verify estimate-only mode with Langley's iDDR T2 or similar external playback.
 
 ## Appliance and release validation
 

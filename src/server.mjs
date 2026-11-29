@@ -10,6 +10,7 @@ import { PlanningCenter, connectionInfo, CALLBACK_PATH } from './pco.mjs';
 import { physicalOutputs } from './hardware.mjs';
 import { LiveSync } from './pco-live.mjs';
 import { createUpdateCheck } from './updates.mjs';
+import { ProPresenter, proPresenterAddress } from './propresenter.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -30,7 +31,7 @@ export function createDisplayHandler(handler) {
   };
 }
 
-export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true, updateFetch } = {}) {
+export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true, updateFetch, proPresenterFetch } = {}) {
   const store = new Store(directory);
   const sessions = new Sessions();
   const pco = new PlanningCenter(store, { fetchImpl: pcoFetch, now: pcoNow });
@@ -40,16 +41,18 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const attempts = new Map();
   let hashing = false;
   const status = () => ({ configured: Boolean(store.state.auth), serverTime: Date.now() });
+  const display = () => displayState({ ...store.state, playback: propresenter.playback() });
   const adminState = () => ({
     settings: store.state.settings, service: store.state.service, overrides: store.state.overrides,
-    view: displayState(store.state),
+    view: display(),
     pco: connectionInfo(store.state),
     pcoLive: live.info(),
     system: { version: appVersion, appliance: process.env.FOLDBACK_APPLIANCE === '1', outputs: physicalOutputs() },
-    integrations: { pco: 'Read-only plan selection and PCO Live synchronization', propresenter: 'Current Mac/Windows releases; awaiting campus connection and routing test' },
+    propresenter: store.state.propresenter ?? null,
+    integrations: { pco: 'Read-only plan selection and PCO Live synchronization', propresenter: 'Read-only presentation-layer video timing' },
   });
   const publish = () => {
-    const event = `event: state\ndata: ${JSON.stringify(displayState(store.state))}\n\n`;
+    const event = `event: state\ndata: ${JSON.stringify(display())}\n\n`;
     for (const client of clients) {
       if (client.writableLength > 256000) { client.destroy(); clients.delete(client); }
       else client.write(event);
@@ -57,6 +60,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   };
   const heartbeat = setInterval(publish, 10000);
   heartbeat.unref();
+  const propresenter = new ProPresenter(store, { publish, fetchImpl: proPresenterFetch });
   const live = new LiveSync(store, pco, { publish, ...(pcoNow ? { now: pcoNow } : {}), automatic: pcoAutomatic });
   const json = (response, data, statusCode = 200, headers = {}) => {
     response.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
@@ -93,7 +97,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const files = new Map([
     ['/', ['public/index.html', 'text/html']], ['/admin', ['public/index.html', 'text/html']],
     ['/display', ['public/display.html', 'text/html']],
-    ...['app.mjs', 'pco.mjs', 'service-picker.mjs', 'stage.mjs', 'display.mjs', 'styles.css', 'display.css'].map(name => [`/${name}`, [`public/${name}`, name.endsWith('.css') ? 'text/css' : 'text/javascript']]),
+    ...['app.mjs', 'pco.mjs', 'propresenter.mjs', 'service-picker.mjs', 'stage.mjs', 'display.mjs', 'styles.css', 'display.css'].map(name => [`/${name}`, [`public/${name}`, name.endsWith('.css') ? 'text/css' : 'text/javascript']]),
     ['/lib/model.mjs', ['src/model.mjs', 'text/javascript']],
     ['/fonts/AtkinsonHyperlegibleNext.ttf', ['public/fonts/AtkinsonHyperlegibleNext.ttf', 'font/ttf']],
   ]);
@@ -130,7 +134,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           }
         }
         if (path === '/api/auth/status') return json(response, { ...status(), loggedIn: sessions.valid(request) });
-        if (path === '/api/display') return json(response, displayState(store.state));
+        if (path === '/api/display') return json(response, display());
         if (path === '/api/pairing') {
           if (!loopback(request) || !localHost(request)) fail(403, 'Read the pairing code on the server screen.');
           return json(response, { code: store.state.auth ? null : code });
@@ -140,7 +144,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
           clients.add(response);
           request.on('close', () => clients.delete(response));
-          response.write(`retry: 2000\nevent: state\ndata: ${JSON.stringify(displayState(store.state))}\n\n`);
+          response.write(`retry: 2000\nevent: state\ndata: ${JSON.stringify(display())}\n\n`);
           return;
         }
         if (path === '/api/admin') {
@@ -252,13 +256,56 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           if (!item) fail(400, 'Unknown item.');
           item.duration = body.duration;
         });
+      } else if (path === '/api/propresenter/settings') {
+        const host = text(body.host, 15);
+        if (host && !proPresenterAddress(host, body.port)) fail(400, 'Enter a private IPv4 address and a port from 1 to 65535.');
+        store.update(state => { state.propresenter = host ? { host, port: body.port } : null; });
+      } else if (path === '/api/propresenter/test') {
+        await propresenter.test();
+        return json(response, { ok: true });
+      } else if (path === '/api/propresenter/playlists' || path === '/api/propresenter/clips') {
+        const address = propresenter.address();
+        const choices = path.endsWith('/playlists')
+          ? await propresenter.playlists(address) : await propresenter.clips(address, body.playlistId);
+        if (address !== propresenter.address()) fail(409, 'The connection changed. Open the video picker again.');
+        return json(response, { choices });
+      } else if (path === '/api/propresenter/link') {
+        const address = propresenter.address();
+        const current = () => {
+          const { service, overrides } = store.state;
+          if (service?.id !== body.serviceId || service?.timeId !== body.timeId ||
+              !service?.items.some(item => item.id === body.itemId)) return null;
+          return overrides[overrideKey(service.id, body.itemId)];
+        };
+        const canLink = () => {
+          const override = current();
+          return override?.video && override.source === 'auto';
+        };
+        if (!canLink()) fail(409, 'Flag this item as video and choose Auto before linking it.');
+        const clip = body.playlistId
+          ? (await propresenter.clips(address, body.playlistId)).find(clip => clip.mediaId === body.mediaId)
+          : await propresenter.capture(address);
+        if (!clip) fail(409, 'This clip is no longer in the selected playlist. Open the video picker again.');
+        if (!sessions.valid(request)) fail(401, 'Please log in.');
+        if (address !== propresenter.address() || !canLink()) fail(409, 'The connection or video item changed. Try linking again.');
+        store.update(state => {
+          Object.assign(state.overrides[overrideKey(body.serviceId, body.itemId)], {
+            mediaId: clip.mediaId, mediaName: clip.name,
+          });
+        });
+        publish();
+        return json(response, { ...adminState(), linkedVideoName: clip.name });
       } else if (path === '/api/overrides') {
         const service = store.state.service;
         if (!service || !service.items.some(item => item.id === body.itemId)) fail(400, 'Unknown item.');
         if (typeof body.video !== 'boolean') fail(400, 'Invalid video flag.');
         const source = choice(body.source, ['auto', 'estimate']);
         store.update(state => {
-          state.overrides[overrideKey(service.id, body.itemId)] = { video: body.video, source, mediaId: text(body.mediaId ?? '', 200) };
+          const key = overrideKey(service.id, body.itemId);
+          const previous = state.overrides[key];
+          const mediaId = Object.hasOwn(body, 'mediaId') ? text(body.mediaId ?? '', 200) : previous?.mediaId ?? '';
+          state.overrides[key] = { video: body.video, source, mediaId };
+          if (previous?.mediaName && previous.mediaId === mediaId) state.overrides[key].mediaName = previous.mediaName;
         });
       } else fail(404, 'Not found.');
       publish();
@@ -269,7 +316,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       json(response, { error: error.status ? error.message : 'Server error. Check the server log.' }, error.status || 500);
     }
   };
-  return { handler, store, code, live, close: () => { live.close(); pco.close(); clearInterval(heartbeat); for (const client of clients) client.end(); } };
+  return { handler, store, code, live, propresenter, close: () => { live.close(); pco.close(); propresenter.close(); clearInterval(heartbeat); for (const client of clients) client.end(); } };
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {

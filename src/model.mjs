@@ -47,7 +47,10 @@ export function displayState(state, now = Date.now()) {
     configured: Boolean(state.auth), serverTime: now,
     settings: { campus: state.settings.campus, timezone: state.settings.timezone },
     service: service ? structuredClone(service) : null,
-    overrides: service ? Object.fromEntries(service.items.map(item => [item.id, itemOverride(state, item.id)])) : {},
+    overrides: service ? Object.fromEntries(service.items.map(item => {
+      const { video, source, mediaId } = itemOverride(state, item.id);
+      return [item.id, { video, source, mediaId }];
+    })) : {},
     people: service ? Object.fromEntries(service.items.map(item => [item.id, personFor(item, state.settings)])) : {},
     playback: state.playback ? structuredClone(state.playback) : null,
   };

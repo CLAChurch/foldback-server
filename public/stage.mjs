@@ -59,9 +59,10 @@ export function createStage(element, { preview = false } = {}) {
     set('.current-clock', localTime(now, view.settings.timezone));
     set('.projected-clock', localTime(timing.projectedEnd, view.settings.timezone));
     const newSignature = [item.title, item.description, view.people[item.id], next?.title, nextPerson, planned].join('|');
-    if (preview && signature !== newSignature) {
+    if (preview && element.clientWidth > 0 && signature !== newSignature) {
       signature = newSignature;
       requestAnimationFrame(() => {
+        if (!element.clientWidth) { signature = ''; return; }
         const overflow = [...element.querySelectorAll('.stage-text')].filter(node => node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1);
         const message = overflow.map(node => node.className.split(' ')[0]).join(', ');
         if (lastOverflow !== message) { lastOverflow = message; element.dispatchEvent(new CustomEvent('overflowchange', { detail: message })); }

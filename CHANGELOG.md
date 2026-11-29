@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Give Service preview, Campus setup, Connections, Updates and Password their own producer pages, with menu access on desktop and mobile.
+
+- Add optional read-only ProPresenter video timing. Producers can link a presentation-layer clip to a video item and use its playback position for the stage countdown, with the original-start estimate available as a fallback.
+
 ## 0.4.2 — Planning Center countdown fix
 
 - Recover planned durations from the plan item and selected service offset when Planning Center returns a zero-filled item-time length. This corrects item remaining time, time available and projected finish while retaining intentional zero-length items.

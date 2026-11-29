@@ -26,7 +26,7 @@ Pair the appliance and create its control-panel password before updating. The up
 
 ## Check and install future versions
 
-In the producer panel, open **Updates** and click **Check for updates** to see the installed version and newer published application packages, including pre-releases. On a Debian appliance the panel shows the command to run on the server console. Apply updates outside service time.
+Open **Updates** in the producer menu. The page always shows the installed version and **Check for updates**. If a newer published app package is available, it shows its release link and, on a Debian appliance, the command to run on the server console. Apply updates outside service time.
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check

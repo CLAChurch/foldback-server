@@ -57,7 +57,7 @@ export function renderPlanningCenter(element, { info, request, changed, toast })
   });
   element.querySelector('#pco-skip')?.addEventListener('click', () => run(async () => {
     changed(await request('/api/pco/defer', {})); toast('You can connect Planning Center here later.');
-    document.querySelector('#service')?.scrollIntoView();
+    location.hash = 'service';
   }));
   element.querySelector('#pco-test')?.addEventListener('click', () => run(async () => {
     try { changed(await request('/api/pco/test', {})); toast('Planning Center Services access verified.'); }

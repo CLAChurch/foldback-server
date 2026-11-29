@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Development preview:** the display, timing engine, persistent settings, Planning Center connection setup, read-only plan selection/Live synchronization, and Debian USB installer are implemented. **Real church-account validation, physical campus hardware tests and ProPresenter playback integration remain pending.** Use this release for pilot evaluation before relying on it during a gathering.
+**Development preview:** the display, timing engine, persistent settings, Planning Center Live synchronization, ProPresenter video timing, and Debian USB installer are implemented. **Campus validation of the integrations and physical hardware is ongoing.** Use this release for pilot evaluation before relying on it during a gathering.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -20,13 +20,13 @@ A self-hosted stage display and password-protected control panel for churches. O
 | Durable campus settings, item starts and video overrides | Implemented |
 | Per-install Planning Center OAuth/token setup and Services access test | Implemented; real church account verification pending |
 | Real plan/time selection, assignments and PCO Live polling | Implemented; account-backed validation pending |
-| ProPresenter playback telemetry | Planned |
+| ProPresenter playback telemetry | Implemented using the presentation layer; installed Mac and Windows builds still need validation |
 | Direct TV kiosk; stop local renderer for ProPresenter mode | Implemented; physical hardware tests pending |
 | Debian 13 amd64 offline USB install, BIOS and UEFI | VM tested; Secure Boot unsupported |
 | Ethernet and local Wi-Fi configuration | Included; chipset compatibility must be tested |
 | Manual versioned app updates, private backups and rollback | Included in 0.3.0; see update guide |
 
-The server works independently of the Mac or Windows machine running ProPresenter. Rendering `/display` inside an actual ProPresenter stage output still needs testing on both platforms. The timing engine supports safe estimated video timing; no playback connector currently supplies actual remaining time.
+The server works independently of the Mac or Windows machine running ProPresenter. Rendering `/display` inside an actual ProPresenter stage output still needs testing on both platforms.
 
 ## Releases
 
@@ -124,11 +124,19 @@ The server continues polling after logout or closing the producer tab, and resum
 
 The implementation is covered by invented API fixtures and browser checks. Actual church-account permissions, Live response shapes and position scheduling must still be verified in a non-production gathering before pilot deployment. See [the PCO operating/validation guide](docs/PCO-LIVE.md).
 
+## Connect ProPresenter video timing
+
+1. On the ProPresenter computer, open **Settings → Network**, enable **Network**, and note its private IPv4 address and HTTP API port.
+2. In Foldback, open **Connections → ProPresenter playback**, enter that address and port, choose **Save connection**, then **Test connection**.
+3. Flag the matching running-order item as **Video** and select **Auto**. In the clip picker, choose the ProPresenter media playlist and clip, then select **Link selected video**. You can map clips before the gathering. For a clip that is only attached to a slide, play it on the presentation layer and use **Link playing video**.
+
+When the linked clip is playing or paused during that item, the display uses the clip's duration and transport position for **Video remaining**. If the clip is unavailable, unrelated or ambiguous, **Video estimate** resumes from the item's original Planning Center Live start and planned duration. **Estimate only** remains available for external players. The connection reads playback even when the producer panel is closed, and it works with either direct TV output or ProPresenter display routing. [Renewed Vision network setup](https://support.renewedvision.com/hc/en-us/articles/6024791423763-Connecting-to-ProPresenter-Control) · [ProPresenter API](https://openapi.propresenter.com/)
+
 ## Current behavior
 
 - Landscape stage view at a fixed 1920 × 1080 reference, scaled as one canvas; locally bundled Atkinson Hyperlegible Next font under the SIL Open Font License.
 - Now/Next descriptions and names, fixed clock columns, item overrun flash strictly above 10%, steady end-on-time overrun, and moving projected finish.
-- Videos estimate from the original live start and hold at zero. The shared engine already rejects unrelated, ambiguous, stale, or unmapped playback signals and honors estimate-only mode. No actual playback connector is implemented yet.
+- Video estimates use the original live start and hold at zero. Matched ProPresenter playback follows pause and seek and holds at zero while the transport reports the matched clip at its end.
 - Preview highlights text overflow; it never scrolls stage content or automatically shrinks typography.
 - The display receives updates independently through a read-only event stream. On server connection loss, it retains the last state, continues elapsed timing, and shows a warning. On reconnect it synchronizes with the persisted server state.
 - BC Pacific time is explicitly UTC−7 year-round, independent of the browser or host's timezone. Internal timestamps remain UTC.
