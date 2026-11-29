@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, createDisplayHandler } from '../src/server.mjs';
@@ -85,6 +85,7 @@ test('authenticated producers can check for published application updates withou
   const { status, body } = await send(path, {}, cookie);
   assert.equal(status, 200);
   assert.deepEqual(body, {
+    available: false, job: null,
     installedVersion, update: {
       tag: `v${available}`, prerelease: true,
       url: `https://github.com/CLAChurch/foldback-server/releases/tag/v${available}`,
@@ -112,6 +113,36 @@ test('update check handles an unavailable GitHub and shows when no newer package
   const recovered = await send(path, {}, cookie);
   assert.equal(recovered.status, 200);
   assert.equal(recovered.body.update, null);
+});
+
+test('panel installation queues only the available GitHub update and exposes progress to producers', async t => {
+  const runtime = mkdtempSync(join(tmpdir(), 'foldback-update-status-'));
+  t.after(() => rmSync(runtime,{recursive:true,force:true}));
+  const [major, minor, patch] = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version.split('.').map(Number);
+  const version = `${major}.${minor}.${patch + 1}`;
+  const tag = `v${version}`;
+  const { send, auth, directory } = await setup(t, { updateRuntimeDir: runtime, updateFetch: async () => Response.json([{
+    tag_name: tag, draft: false, prerelease: true,
+    assets: ['update.json', `foldback-server-${version}-update.tar.gz`].map(name => ({ name, state: 'uploaded' })),
+  }]) });
+  const path = '/api/updates/install';
+  assert.equal((await send(path, { tag })).status, 401);
+  const cookie = await auth();
+  assert.equal((await send(path, { tag }, cookie, { Origin: 'https://foreign.example' })).status, 403);
+  assert.equal((await send(path, { tag: '--rollback' }, cookie)).status, 409);
+  const attempts = await Promise.all([send(path, { tag }, cookie), send(path, { tag }, cookie)]);
+  assert.deepEqual(attempts.map(result => result.status).sort(), [202, 409]);
+  const job = attempts.find(result => result.status === 202).body.job;
+  const request = join(directory, 'web-update-request.json');
+  assert.deepEqual(JSON.parse(readFileSync(request, 'utf8')), { id: job.id, tag, at: job.at });
+  assert.equal(statSync(request).mode & 0o777, 0o600);
+  assert.equal((await send('/api/updates/status')).status, 401);
+  assert.deepEqual((await send('/api/updates/status', undefined, cookie)).body, { available: true, job });
+  unlinkSync(request);
+  writeFileSync(join(runtime, 'status.json'), JSON.stringify({ ...job, state: 'installing' }));
+  assert.equal((await send(path, { tag }, cookie)).status, 409);
+  writeFileSync(join(runtime, 'status.json'), JSON.stringify({ ...job, state: 'installed' }));
+  assert.equal((await send('/api/updates/status', undefined, cookie)).body.job.state, 'installed');
 });
 
 test('ProPresenter can link a specific video and falls back for other media or a lost connection', async t => {

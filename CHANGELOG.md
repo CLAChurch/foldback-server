@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4 — Install updates from the producer panel
+
+- Install newly published app updates from the Updates page using the verified appliance updater.
+
 ## 0.4.3 — ProPresenter video timing and producer pages
 
 - Give Service preview, Campus setup, Connections, Updates and Password their own producer pages, with menu access on desktop and mobile.

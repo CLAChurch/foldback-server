@@ -9,7 +9,7 @@ import { displayState, overrideKey, sampleService } from './model.mjs';
 import { PlanningCenter, connectionInfo, CALLBACK_PATH } from './pco.mjs';
 import { physicalOutputs } from './hardware.mjs';
 import { LiveSync } from './pco-live.mjs';
-import { createUpdateCheck } from './updates.mjs';
+import { createPanelUpdater, createUpdateCheck } from './updates.mjs';
 import { ProPresenter, proPresenterAddress } from './propresenter.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -31,11 +31,13 @@ export function createDisplayHandler(handler) {
   };
 }
 
-export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true, updateFetch, proPresenterFetch } = {}) {
+export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true, updateFetch, proPresenterFetch, updateRuntimeDir } = {}) {
   const store = new Store(directory);
   const sessions = new Sessions();
   const pco = new PlanningCenter(store, { fetchImpl: pcoFetch, now: pcoNow });
   const checkUpdates = createUpdateCheck(appVersion, updateFetch);
+  const appliance = process.env.FOLDBACK_APPLIANCE === '1';
+  const panelUpdater = createPanelUpdater(directory, updateRuntimeDir ?? (appliance ? '/run/foldback-web-update' : null));
   const code = pairingCode();
   const clients = new Set();
   const attempts = new Map();
@@ -47,7 +49,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
     view: display(),
     pco: connectionInfo(store.state),
     pcoLive: live.info(),
-    system: { version: appVersion, appliance: process.env.FOLDBACK_APPLIANCE === '1', outputs: physicalOutputs() },
+    system: { version: appVersion, appliance, outputs: physicalOutputs(), webUpdate: panelUpdater.status() },
     propresenter: store.state.propresenter ?? null,
     integrations: { pco: 'Read-only plan selection and PCO Live synchronization', propresenter: 'Read-only presentation-layer video timing' },
   });
@@ -151,6 +153,10 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           if (!sessions.valid(request)) fail(401, 'Please log in.');
           return json(response, adminState());
         }
+        if (path === '/api/updates/status') {
+          if (!sessions.valid(request)) fail(401, 'Please log in.');
+          return json(response, panelUpdater.status());
+        }
         const file = files.get(path);
         if (!file) fail(404, 'Not found.');
         const content = readFileSync(join(root, file[0]));
@@ -183,9 +189,14 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       }
       if (!sessions.valid(request)) fail(401, 'Please log in.');
       const body = await readBody(request);
-      if (path === '/api/updates/check') {
-        try { return json(response, await checkUpdates()); }
+      if (path === '/api/updates/check' || path === '/api/updates/install') {
+        let releases;
+        try { releases = await checkUpdates(); }
         catch { fail(502, 'Could not check GitHub for updates. Check the server’s internet connection and try again.'); }
+        if (path.endsWith('/check')) return json(response, { ...releases, ...panelUpdater.status() });
+        if (!sessions.valid(request)) fail(401, 'Please log in.');
+        if (!releases.update || body.tag !== releases.update.tag) fail(409, 'Check for updates again and select the available release.');
+        return json(response, { job: panelUpdater.enqueue(releases.update.tag) }, 202);
       }
       if (path.startsWith('/api/pco/')) {
         if (path !== '/api/pco/defer') requirePrivateTransport(request);

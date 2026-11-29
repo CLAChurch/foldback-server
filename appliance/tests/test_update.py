@@ -4,10 +4,13 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,6 +21,66 @@ def load(name, path):
     return module
 update = load('tested_updater', ROOT/'appliance/rootfs/usr/local/bin/foldback-update')
 builder = load('tested_builder', ROOT/'tools/build-update.py')
+watcher = load('tested_output_watcher', ROOT/'appliance/rootfs/usr/local/bin/foldback-output-watch')
+
+
+class PanelUpdateTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.runtime = Path(directory.name)
+        self.path = self.runtime/watcher.REQUEST
+        self.id = 'dac79f2b-ecb3-486c-99b3-42b2eb57a0ec'
+        self.tag = 'v0.4.5'
+
+    def queue(self, tag=None, age=0):
+        self.path.write_text(json.dumps({
+            'id': self.id, 'tag': tag or self.tag, 'at': watcher.milliseconds() - age,
+        }))
+
+    def test_dispatch_rejects_invalid_stale_foreign_and_symlinked_requests(self):
+        with patch.object(watcher.subprocess, 'run') as run:
+            self.queue('--rollback')
+            watcher.dispatch(self.runtime, self.path, os.getuid())
+            self.queue(age=30000)
+            watcher.dispatch(self.runtime, self.path, os.getuid())
+            self.queue()
+            watcher.dispatch(self.runtime, self.path, os.getuid() + 1)
+            target = self.runtime/'other.json'
+            target.write_text('{}')
+            self.path.symlink_to(target)
+            watcher.dispatch(self.runtime, self.path, os.getuid())
+            self.assertTrue(target.exists())
+            self.assertFalse(self.path.exists())
+            run.assert_not_called()
+
+    def test_dispatch_starts_a_separate_systemd_service_once(self):
+        self.queue()
+        with patch.object(watcher.subprocess, 'run') as run:
+            watcher.dispatch(self.runtime, self.path, os.getuid())
+            watcher.dispatch(self.runtime, self.path, os.getuid())
+        self.assertFalse(self.path.exists())
+        self.assertEqual(json.loads((self.runtime/'status.json').read_text())['state'], 'installing')
+        run.assert_called_once_with(
+            ['/usr/bin/systemd-run', '--no-block', '--collect', '--unit', watcher.UNIT,
+             '--property=Type=exec', '/usr/local/bin/foldback-output-watch',
+             '--install-update', self.id, self.tag], check=True)
+
+    def test_worker_accepts_only_newer_versions_and_records_result(self):
+        with patch.object(watcher, 'RUNTIME', self.runtime), patch.object(watcher, 'installed_version', return_value='0.4.4'), patch.object(watcher.subprocess, 'run') as run:
+            with self.assertRaises(ValueError):
+                watcher.install_update(self.id, 'v0.4.4')
+            run.assert_not_called()
+            self.assertEqual(json.loads((self.runtime/'status.json').read_text())['state'], 'failed')
+            watcher.install_update(self.id, self.tag)
+            run.assert_called_once_with(
+                ['/usr/local/bin/foldback-update', '--repository', 'CLAChurch/foldback-server',
+                 '--install', self.tag], check=True)
+            self.assertEqual(json.loads((self.runtime/'status.json').read_text())['state'], 'installed')
+            run.side_effect = subprocess.CalledProcessError(1, 'foldback-update')
+            with self.assertRaises(subprocess.CalledProcessError):
+                watcher.install_update(self.id, self.tag)
+            self.assertEqual(json.loads((self.runtime/'status.json').read_text())['state'], 'failed')
 
 class FakeSystem:
     def __init__(self): self.calls = []; self.fail_health = False; self.fail_prepare = False

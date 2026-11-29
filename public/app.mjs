@@ -67,7 +67,9 @@ function renderAdmin() {
       <div id="update-details" hidden>
         <a id="update-release" target="_blank" rel="noopener">Open GitHub release</a>
         <p class="hint" id="update-command"></p>
+        <button type="button" class="primary" id="install-update" hidden>Install update</button>
       </div>
+      <p class="hint" id="install-status" role="status" hidden></p>
     </section>`);
   const pages = [...document.querySelectorAll('.workspace > [data-page]')];
   const menu = [...document.querySelectorAll('.sidebar nav a')];
@@ -97,19 +99,71 @@ function renderAdmin() {
   document.querySelector('#installed-version').textContent = data.system.version;
   const updateStatusText = document.querySelector('#update-status');
   const updateDetails = document.querySelector('#update-details');
+  const installButton = document.querySelector('#install-update');
+  const installStatus = document.querySelector('#install-status');
+  const updateCommand = document.querySelector('#update-command');
+  const updateView = navigation.signal;
+  let installState = data.system.webUpdate;
+  let selectedUpdate = null;
+  const installing = () => ['queued', 'installing'].includes(installState.job?.state);
+  const showInstallState = () => {
+    const { job, available } = installState;
+    installButton.hidden = !available || !selectedUpdate || (job?.state === 'installed' && job.tag === selectedUpdate.tag);
+    installButton.disabled = installing();
+    installStatus.hidden = !job;
+    const messages = {
+      queued: 'Update queued. Foldback will restart during installation.',
+      installing: 'Installing update. Foldback will restart.',
+      installed: 'Update installed.',
+      failed: 'The update did not complete.',
+    };
+    installStatus.textContent = job ? `${job.tag} · ${messages[job.state] ?? ''}` : '';
+    updateCommand.textContent = !selectedUpdate || !data.system.appliance ? '' : available
+      ? 'Install outside service time. Foldback and its displays will restart.'
+      : `Run on the server console outside service time: ${selectedUpdate.command}`;
+  };
+  async function monitorInstall() {
+    if (updateView.aborted) return;
+    try {
+      installState = await api('/api/updates/status');
+      if (updateView.aborted) return;
+      showInstallState();
+    } catch {
+      if (updateView.aborted) return;
+      installStatus.textContent = 'Reconnecting to Foldback…';
+    }
+    if (installing()) setTimeout(monitorInstall, 2000);
+  }
+  installButton.onclick = async () => {
+    if (installing() || !selectedUpdate) return;
+    installButton.disabled = true;
+    try {
+      const { job } = await api('/api/updates/install', { tag: selectedUpdate.tag });
+      installState = { ...installState, job };
+      showInstallState();
+      setTimeout(monitorInstall, 2000);
+    } catch (error) {
+      installStatus.hidden = false;
+      installStatus.textContent = error.message;
+      installButton.disabled = false;
+    }
+  };
+  showInstallState();
+  if (installing()) setTimeout(monitorInstall, 2000);
   document.querySelector('#check-updates').onclick = event => action(event.currentTarget, async () => {
     updateStatusText.hidden = false;
     updateStatusText.textContent = 'Checking GitHub…';
     updateDetails.hidden = true;
     try {
-      const { update } = await api('/api/updates/check', {});
+      const { update, available, job } = await api('/api/updates/check', {});
+      installState = { available, job };
+      selectedUpdate = update;
+      showInstallState();
       updateStatusText.textContent = update
         ? `${update.tag} ${update.prerelease ? 'pre-release' : 'update'} is available.`
         : 'You’re running the latest published version.';
       if (!update) return;
       updateDetails.querySelector('#update-release').href = update.url;
-      updateDetails.querySelector('#update-command').textContent = data.system.appliance
-        ? `Run on the server console outside service time: ${update.command}` : '';
       updateDetails.hidden = false;
     } catch (error) {
       updateStatusText.textContent = error.message;
