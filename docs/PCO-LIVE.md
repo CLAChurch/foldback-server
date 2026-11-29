@@ -15,7 +15,7 @@ The producer can close the control panel or log out. The server continues pollin
 
 ## Timing and reconciliation
 
-The adapter reads the selected plan's items with ItemTime, ItemNote and ItemAssignment associations. It uses the selected PlanTime's planned `ends_at` and each included item's selected-service `ItemTime.length`. If an effective length is absent, the documented item length plus ItemTime offset is used. Headers, pre/post-service items and items excluded from that service time do not enter the running order or later-duration sums.
+The adapter reads the selected plan's items with ItemTime, ItemNote and ItemAssignment associations. It uses the selected PlanTime's planned `ends_at` and each included item's selected-service `ItemTime.length`. When that length is absent, or is zero and the plan supplies a length, Foldback uses the plan item's length plus the selected service's ItemTime offset. A planned zero or an offset that reduces the planned length to zero still gives a zero-second item. Headers, pre/post-service items and items excluded from that service time do not enter the running order or later-duration sums.
 
 The Live association's `current_item_time` identifies the current item, service time and original `live_start_at`. Missing related timing is fetched through the documented association. If Live is unavailable with HTTP 404, a single unambiguous open ItemTime for the selected gathering can recover the current item. Multiple open records are treated as ambiguous; the adapter does not guess. An explicit empty Live current-item relationship is respected.
 
