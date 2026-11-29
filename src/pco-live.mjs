@@ -138,7 +138,11 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
       if (matches.length !== 1) throw fail('Planning Center returned missing or ambiguous item timing for this service time.');
       const timing = matches[0];
       if (timing.attributes?.exclude === true) return [];
-      const duration = timing.attributes?.length ?? (item.attributes.length + (timing.attributes?.length_offset ?? 0));
+      const { length, length_offset: offset } = timing.attributes ?? {};
+      const planLength = item.attributes.length;
+      // An ItemTime can carry zero even when the plan item has a scheduled length.
+      const usePlanLength = length == null || (length === 0 && Number.isInteger(planLength));
+      const duration = usePlanLength ? planLength + (offset ?? 0) : length;
       if (!Number.isInteger(duration) || duration < 0 || duration > 86400) throw fail('Planning Center returned an invalid item duration.');
       records.set(timing.id, timing);
       const notes = children(bundle, item, 'item_notes', 'ItemNote').filter(note => note.attributes?.category_name === settings.personNote);

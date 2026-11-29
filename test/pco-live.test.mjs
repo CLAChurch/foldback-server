@@ -38,6 +38,33 @@ test('real selection imports only the chosen service time, resolves direct/posit
   assert.ok(fixture.calls.every(call => call.options.headers['X-PCO-API-Version'] === '2018-11-01'));
 });
 
+test('zero-filled item times restore planned lengths for the selected gathering and all countdowns', async t => {
+  const state = await setup(t, { select: false });
+  const { fixture, sync } = state;
+  const durations = [
+    { title: 'Worship Set', base: 1200, length: 0, offset: 0 },
+    { title: 'Offering', base: 180, length: 0, offset: 0 },
+    { title: 'Message', base: 120, length: undefined, offset: -60 },
+    { title: 'Dismissal', base: 60, length: 0, offset: -60 },
+  ];
+  for (const [i, { title, base, length, offset }] of durations.entries()) {
+    const item = fixture.items[i];
+    Object.assign(item.attributes, { title, length: base });
+    Object.assign(fixture.itemTimes.find(time => time.id === '30' + item.id).attributes,
+      { length, length_offset: offset });
+  }
+  fixture.advance('301', fixture.now - 52000);
+  await sync.select(SELECTION);
+
+  const display = view(state);
+  assert.deepEqual(display.service.items.map(item => item.duration), [1200, 180, 60, 0]);
+  const timing = clocks(display);
+  assert.equal(timing.remaining, 1148); // 19:08, as photographed.
+  assert.equal(timing.next.duration, 180);
+  assert.equal(timing.available, 840);
+  assert.equal(timing.projectedEnd, NOW + 1388000);
+});
+
 test('10:42 clock example and later edits preserve the original start, video flags and playback', async t => {
   const state = await setup(t); const { fixture, store, sync } = state;
   const first = clocks(view(state)); assert.equal(first.remaining, 300); assert.equal(first.available, 180); assert.equal(first.projectedEnd, Date.parse('2026-11-22T18:02:00Z'));

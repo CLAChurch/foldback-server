@@ -47,6 +47,38 @@ function renderLogin(configured) {
 
 function renderAdmin() {
   app.innerHTML = `<div class="admin-shell"><aside class="sidebar"><a class="brand" href="/admin"><span class="brand-icon">F</span> FOLDBACK</a><div class="campus-chip"><span class="eyebrow">YOUR CAMPUS</span><strong id="campus-name"></strong></div><nav aria-label="Control panel"><a href="#service" class="active">Service preview</a><a href="#campus-settings">Campus setup</a><a href="#connections">Connections</a><a href="#access">Password</a></nav><div class="sidebar-bottom"><span>BC PACIFIC</span><strong>UTC−7, year-round</strong><button id="logout" class="text-button">Log out</button></div></aside><div class="workspace"><header><div><div class="eyebrow">PRODUCER CONTROL PANEL</div><h1>Service preview</h1></div><a class="button primary" href="/display" target="_blank" rel="noopener">Open TV display</a></header><section id="service" class="service-toolbar"><div><span class="status-pill">SAMPLE MODE</span><strong id="service-title">No service selected</strong><span id="service-end"></span></div><button id="load-sample">Load sample service</button></section><section class="panel service-picker-panel" id="service-picker"></section><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section><div class="settings-grid"><section class="panel" id="campus-settings"><div class="eyebrow">SAVED ON THIS SERVER</div><h2>Campus setup</h2><form id="settings-form"><label>Campus name<input name="campus" required maxlength="60"></label><label>Foldback output<select name="output"><option value="direct">Direct HDMI or DisplayPort</option><option value="propresenter">ProPresenter routing</option></select></label><p class="hint">On the installed appliance, the TV starts automatically in direct mode. ProPresenter mode stops the local renderer and keeps the display URL available.</p><label>Resolve item person from<select name="personMode"><option value="scheduled-fallback">Scheduled person, then item note</option><option value="scheduled">Scheduled person only</option><option value="note">Item note only</option></select></label><label>Person item-note field<input name="personNote" maxlength="80" placeholder="Person"></label><label>Preferred network<select name="networkPreference"><option value="ethernet">Wired Ethernet</option><option value="wifi">Wi-Fi</option></select></label><p class="hint">On the installed server, use the local console and sudo nmtui to connect Ethernet or Wi-Fi. The preference here is saved for campus setup.</p><div class="timezone-field"><span>Campus clock</span><strong>BC Pacific · UTC−7 year-round</strong></div><button class="primary" type="submit">Save campus settings</button></form></section><div class="right-stack"><section class="panel" id="connections"><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div class="connection-row"><strong>ProPresenter playback</strong><span class="status-tag">Optional</span></div><p class="hint">Current Mac and Windows releases are the target. Campus connection and media-identification testing are still needed. Until then, flagged videos use the planned-duration estimate.</p><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel" id="access"><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section></div></div><footer>Campus Foldback <span>Read-only PCO sync · Advance items in PCO Live</span></footer></div></div>`;
+  document.querySelector('.sidebar nav').insertAdjacentHTML('beforeend', '<a href="#updates">Updates</a>');
+  document.querySelector('#access').insertAdjacentHTML('beforebegin', `
+    <section class="panel" id="updates">
+      <h2>Server updates</h2>
+      <p class="hint">Installed version <strong id="installed-version"></strong></p>
+      <button type="button" id="check-updates">Check for updates</button>
+      <p class="hint" role="status" id="update-status"></p>
+      <div id="update-details" hidden>
+        <a id="update-release" target="_blank" rel="noopener">Open GitHub release</a>
+        <p class="hint" id="update-command"></p>
+      </div>
+    </section>`);
+  document.querySelector('#installed-version').textContent = data.system.version;
+  const updateStatusText = document.querySelector('#update-status');
+  const updateDetails = document.querySelector('#update-details');
+  document.querySelector('#check-updates').onclick = event => action(event.currentTarget, async () => {
+    updateStatusText.textContent = 'Checking GitHub…';
+    updateDetails.hidden = true;
+    try {
+      const { update } = await api('/api/updates/check', {});
+      updateStatusText.textContent = update
+        ? `${update.tag} ${update.prerelease ? 'pre-release' : 'update'} is available.`
+        : 'You’re running the latest published version.';
+      if (!update) return;
+      updateDetails.querySelector('#update-release').href = update.url;
+      updateDetails.querySelector('#update-command').textContent = data.system.appliance
+        ? `Run on the server console outside service time: ${update.command}` : '';
+      updateDetails.hidden = false;
+    } catch (error) {
+      updateStatusText.textContent = error.message;
+    }
+  });
   stage = createStage(document.querySelector('#preview'), { preview: true });
   const showPco = () => renderPlanningCenter(document.querySelector('#pco-setup'), {
     info: data.pco, request: api, toast,
