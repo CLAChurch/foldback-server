@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.3 — ProPresenter video timing and producer pages
 
 - Give Service preview, Campus setup, Connections, Updates and Password their own producer pages, with menu access on desktop and mobile.
 

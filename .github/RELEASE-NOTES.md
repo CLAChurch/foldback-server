@@ -1,8 +1,8 @@
 Development preview of Foldback Server. See the README and changelog for implemented features and limits.
 
-This release corrects countdowns when Planning Center returns zero-filled timing records for items with a planned duration. The current and upcoming item lengths, time available, and projected finish use the recovered durations.
+This release adds optional ProPresenter video timing. Check **Video** on a running-order item, choose the matching clip from a ProPresenter media playlist, and Foldback will use its playback position. If the clip stops matching or the connection drops, timing returns to the item's original Planning Center Live start and planned duration.
 
-Open **Updates** in the producer menu to check GitHub for a newer application package and see the install command.
+The producer menu now opens separate pages for **Service preview**, **Campus setup**, **Connections**, **Updates**, and **Password**. **Updates** always shows the installed version and a button to check for a newer application package.
 
 Select a service type, plan and specific service time. The server follows PCO item advances, skips and backtracking; refreshes running-order edits, per-service lengths and names; preserves original starts through restarts; and marks last-known data stale while reconnecting. It never advances or writes a PCO service.
 
