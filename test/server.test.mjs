@@ -1,3 +1,4 @@
+import { SlideCues } from '../src/slide-cues.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -821,11 +822,12 @@ test('slide timing stays local by default and armed advancement requires the con
   assert.equal(earlyArm.body.timerDiagnostics.slideAdvance.waitingForStart, true);
   index = 1;
   await app.slides.poll();
+  assert.equal(slideReads, readsAfterLinking);
   index = 2;
   fixture.now = scheduledStart - 1;
   await app.live.poll();
   await app.slides.poll();
-  assert.equal(slideReads, readsAfterLinking);
+  assert.ok(slideReads > readsAfterLinking); // A read-only baseline near start.
   assert.equal(commandCount, 0);
   assert.equal(app.store.state.slideStart, undefined);
 
@@ -911,4 +913,56 @@ test('slide timing stays local by default and armed advancement requires the con
   assert.equal(app.slides.info().ready, false);
   assert.equal((await post('slide-advance/arm', selection)).status, 409);
   assert.equal(commandCount, 2);
+});
+
+
+test('an armed first slide may advance only with fresh evidence on both sides of the scheduled start', async t => {
+  const startsAt = Date.parse('2026-11-22T17:30:00Z');
+  const address = 'http://172.16.50.30:50001';
+  const deck = 'presentation';
+  const held = 'held';
+  const target = 'linked';
+  const scenarios = [
+    { name: 'new linked slide at start', before: -1000, after: 0, first: held, sends: 1 },
+    { name: 'held rehearsal slide is suppressed', before: -1000, after: 0, first: target, sends: 0 },
+    { name: 'old pre-start observation is ignored', before: -3001, after: 0, first: held, sends: 0 },
+    { name: 'first observation after the buffer is a baseline', before: -1000, after: 3001, first: held, sends: 0 },
+    { name: 'a delayed PCO check cannot send outside the buffer', before: -1000, after: 1000, first: held, delay: 2100, sends: 0 },
+  ];
+  for (const scenario of scenarios) await t.test(scenario.name, async sub => {
+    let now = startsAt - 5000;
+    let slide;
+    let sent = 0;
+    const service = {
+      id: 'pco:900:10:20', source: 'pco', timeId: '30', status: 'live', connected: true,
+      scheduledStart: new Date(startsAt).toISOString(), currentItemId: '1', activeItemTimeId: '301',
+      liveStart: new Date(startsAt - 10000).toISOString(), lastSuccessAt: new Date(now).toISOString(),
+      items: [{id:'1'}, {id:'2'}],
+    };
+    const store = { state: { service, pcoSelection: { ...SELECTION, organizationId: '900' },
+      slideLinks: { [service.id + ':2']: { address, presentationId: deck, slideId: target } } } };
+    const prop = { address: () => address,
+      activeSlide: async () => ({ presentationId: deck, slideId: slide }) };
+    const live = { ready: () => true, advanceFromSlide: async (expected, verify, stillArmed) => {
+      assert.equal(expected.nextId, '2');
+      assert.ok(await verify());
+      now += scenario.delay ?? 0;
+      if (stillArmed()) sent++;
+      else throw Object.assign(new Error('The buffered cue expired.'), { status: 409 });
+    } };
+    const cues = new SlideCues(store, prop, live, { now: () => now });
+    clearInterval(cues.timer);
+    sub.after(() => cues.close());
+    await cues.arm({ serviceId: service.id, timeId: service.timeId }, () => true);
+    slide = scenario.first;
+    now = startsAt + scenario.before;
+    await cues.poll();
+    assert.equal(sent, 0);
+    assert.equal(cues.info().awaitingBaseline, true);
+    slide = target;
+    now = startsAt + scenario.after;
+    await cues.poll();
+    await cues.poll();
+    assert.equal(sent, scenario.sends);
+  });
 });

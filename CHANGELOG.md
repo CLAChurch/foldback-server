@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.9 — Buffered first ProPresenter cue
+
+- Compare the first post-start slide with a recent pre-start observation so an armed gathering can catch a newly activated next cue at the scheduled start. Keep held rehearsal slides from advancing PCO.
+
 ## 0.5.8 — Slide cues wait for service time
 
 - Ignore rehearsal slide changes before the selected gathering’s scheduled start. A slide already on screen at start time becomes the baseline for future cue changes.

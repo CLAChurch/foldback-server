@@ -1,5 +1,7 @@
 import { overrideKey, pcoFresh, slideCueKey, slideCuesStarted } from './model.mjs';
 
+const START_BUFFER_MS = 3000;
+const cueFor = ({ key, service, nextId }) => JSON.stringify([key, service.activeItemTimeId, service.liveStart, nextId]);
 const observationFor = (key, slide) => JSON.stringify([key, slide.presentationId, slide.slideId]);
 const matches = (slide, link) => slide && link &&
   slide.presentationId === link.presentationId && slide.slideId === link.slideId;
@@ -41,6 +43,7 @@ export class SlideCues {
     return { armed: Boolean(this.armed), ready: Number.isFinite(startsAt) && Boolean(this.context()),
       scheduledStart: Number.isFinite(startsAt) ? service.scheduledStart : null,
       waitingForStart: Number.isFinite(startsAt) && !slideCuesStarted(service, this.now()),
+      awaitingBaseline: Boolean(this.armed && this.baseline?.key !== this.armed.key),
       message: this.message ?? '', pending: Boolean(this.pending) };
   }
 
@@ -84,45 +87,77 @@ export class SlideCues {
     const context = this.context();
     const armed = this.armed;
     if (armed && context?.key !== armed.key) this.disarm('Disarmed because the gathering or a connection changed.');
-    if (!context || !slideCuesStarted(context.service, this.now()) || (!context.link && !this.armed)) {
+    if (!context || (!context.link && !this.armed)) {
       this.baseline = null;
       return;
     }
     const armedAtRead = this.armed;
+    const startsAt = Date.parse(context.service.scheduledStart);
+    const readAt = this.now();
+    const early = !slideCuesStarted(context.service, readAt);
+    if (early) {
+      this.baseline = null;
+      if (!armedAtRead || !(startsAt - readAt <= START_BUFFER_MS)) {
+        if (armedAtRead) armedAtRead.startBaseline = null;
+        return;
+      }
+    }
+
     this.busy = true;
     try {
       const slide = await this.propresenter.activeSlide(context.address);
       if (this.closed || this.armed !== armedAtRead) return;
       const latest = this.context();
-      if (latest?.key !== context.key || !slideCuesStarted(latest.service, this.now())) {
+      const observedAt = this.now();
+      const sameCue = latest?.key === context.key && cueFor(latest) === cueFor(context);
+      if (latest?.key !== context.key || !slide) {
         this.baseline = null;
+        if (armedAtRead) armedAtRead.startBaseline = null;
         return;
       }
-      if (!slide) { this.baseline = null; return; }
+
       const observation = observationFor(latest.key, slide);
+      if (early) {
+        // Observe the held slide near the boundary without triggering either timer or PCO.
+        armedAtRead.startBaseline = sameCue && observedAt < startsAt
+          ? { observation, at: observedAt, cue: cueFor(latest) } : null;
+        return;
+      }
+      if (!slideCuesStarted(latest.service, observedAt)) {
+        this.baseline = null;
+        if (armedAtRead) armedAtRead.startBaseline = null;
+        return;
+      }
+
       const previous = this.baseline;
+      const startBaseline = armedAtRead?.startBaseline;
+      const cue = cueFor(latest);
+      const changed = previous?.key === latest.key && previous.observation !== observation;
+      const bufferedStart = !previous && startBaseline?.cue === cue &&
+        startBaseline.at >= startsAt - START_BUFFER_MS && observedAt <= startsAt + START_BUFFER_MS &&
+        startBaseline.observation !== observation;
       this.baseline = { key: latest.key, observation };
-      if (latest.service.activeItemTimeId !== context.service.activeItemTimeId ||
-          latest.service.liveStart !== context.service.liveStart ||
-          previous?.key !== latest.key || previous.observation === observation) return;
+      if (armedAtRead) armedAtRead.startBaseline = null;
+      if (armedAtRead && !previous) this.publish?.();
+      if (!sameCue || (!changed && !bufferedStart)) return;
 
       const { service, link, nextLink, nextId } = latest;
       const onCurrent = slideCueKey(service, link);
       const recorded = this.store.state.slideStart;
       const alreadyStarted = recorded?.key === onCurrent && slideCuesStarted(service, Date.parse(recorded.at));
-      if (matches(slide, link) && onCurrent && !alreadyStarted) {
+      if (changed && matches(slide, link) && onCurrent && !alreadyStarted) {
         this.store.update(state => { state.slideStart = { key: onCurrent, at: new Date(this.now()).toISOString() }; });
         this.publish?.();
       }
       if (!armedAtRead || !matches(slide, nextLink)) return;
-      const cue = JSON.stringify([latest.key, service.activeItemTimeId, service.liveStart, nextId]);
       if (armedAtRead.attempted === cue) return;
       armedAtRead.attempted = cue;
       this.pending = true;
       this.publish?.();
       try {
         const stillArmed = () => {
-          if (this.closed || this.armed !== armedAtRead) return false;
+          if (this.closed || this.armed !== armedAtRead ||
+              (bufferedStart && this.now() > startsAt + START_BUFFER_MS)) return false;
           const current = this.context();
           return current?.key === latest.key && slideCuesStarted(current.service, this.now()) &&
             current.service.activeItemTimeId === service.activeItemTimeId &&
