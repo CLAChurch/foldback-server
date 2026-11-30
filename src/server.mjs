@@ -61,6 +61,11 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const adminState = (view = display()) => ({
     settings: store.state.settings, service: serviceOnStage(store.state), overrides: store.state.overrides,
     manualRevision: store.state.manualTakeover?.revision ?? null,
+    slideLinks: Object.fromEntries((view.service?.items ?? []).flatMap(item => {
+      const link = store.state.slideLinks?.[overrideKey(view.service.id, item.id)];
+      return link ? [[item.id, { name: link.name, index: link.index, label: link.label,
+        connected: propresenter.address() === link.address }]] : [];
+    })),
     view, timerDiagnostics: diagnostics(view),
     displayCount,
     pco: connectionInfo(store.state),
@@ -369,6 +374,40 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       } else if (path === '/api/grass-valley-t2/test') {
         await grassValleyT2.test();
         return json(response, { ok: true });
+      } else if (path === '/api/propresenter/slide/link' || path === '/api/propresenter/slide/unlink') {
+        const selected = () => {
+          const service = serviceOnStage(store.state);
+          return service && service.id === body.serviceId && service.timeId === body.timeId &&
+            service.items.some(item => item.id === body.itemId) ? service : null;
+        };
+        const service = selected();
+        if (!service) fail(409, 'The selection changed. Choose a running-order item again.');
+        const key = overrideKey(service.id, body.itemId);
+        if (path.endsWith('/unlink')) {
+          store.update(state => { delete state.slideLinks?.[key]; });
+        } else {
+          const address = propresenter.address();
+          if (!address) fail(400, 'Save the ProPresenter connection first.');
+          const previous = JSON.stringify(store.state.slideLinks?.[key]);
+          let slide;
+          try { slide = await propresenter.activeSlide(address); }
+          catch { fail(502, 'Could not read the active ProPresenter slide. Check the connection.'); }
+          if (!sessions.valid(request)) fail(401, 'Please log in.');
+          if (!slide) fail(409, 'Put the intended slide on the presentation layer, then try again.');
+          const current = selected();
+          if (address !== propresenter.address() || !current || previous !== JSON.stringify(store.state.slideLinks?.[key])) {
+            fail(409, 'The connection, selection, or slide link changed. Try linking again.');
+          }
+          if (current.items.some(item => {
+            if (item.id === body.itemId) return false;
+            const linked = store.state.slideLinks?.[overrideKey(service.id, item.id)];
+            return linked?.address === address && linked.presentationId === slide.presentationId && linked.slideId === slide.slideId;
+          })) fail(409, 'This slide is already linked to another item in the running order.');
+          store.update(state => {
+            state.slideLinks ??= {};
+            state.slideLinks[key] = { ...slide, address };
+          });
+        }
       } else if (path === '/api/propresenter/link' || path === '/api/grass-valley-t2/link') {
         const fromT2 = path === '/api/grass-valley-t2/link';
         const source = fromT2 ? 't2' : 'auto';

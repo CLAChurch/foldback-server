@@ -679,3 +679,39 @@ test('local takeover preserves the cached cue, survives restart, and confirms a 
   assert.equal(returned.body.view.service.liveStart, new Date(fixture.now).toISOString());
   assert.ok(fixture.calls.every(call => call.options.method === 'GET'));
 });
+
+
+test('links a stable active ProPresenter slide to an item without changing its timer', async t => {
+  const presentation = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5a';
+  const slide = '1c43092a-b254-45f0-8f8a-9a8fee26f4de';
+  let unstable = false;
+  let reads = 0;
+  const { send, auth, directory } = await setup(t, { proPresenterFetch: async (url, options) => {
+    assert.equal(options.method, 'GET');
+    const path = new URL(url).pathname;
+    if (path === '/v1/presentation/slide_index') {
+      return Response.json({ presentation_index: { presentation_id: { uuid: presentation, name: 'Welcome slides' }, index: unstable ? reads++ : 2 } });
+    }
+    assert.equal(path, '/v1/status/slide');
+    return Response.json({ current: { uuid: slide, text: 'Good morning' } });
+  } });
+  const cookie = await auth();
+  const post = (path, body) => send('/api/' + path, body, cookie);
+  await post('propresenter/settings', { host: '172.16.50.30', port: 50001 });
+  const { service } = (await post('demo/load', {})).body;
+  const item = { serviceId: service.id, timeId: service.timeId, itemId: 'welcome' };
+  assert.equal((await send('/api/propresenter/slide/link', item)).status, 401);
+  const link = await post('propresenter/slide/link', item);
+  assert.equal(link.status, 200);
+  assert.deepEqual(link.body.slideLinks.welcome, { name:'Welcome slides', index:2, label:'Good morning', connected:true });
+  assert.equal(link.body.service.liveStart, service.liveStart);
+  assert.equal(link.body.view.slideLinks, undefined);
+  assert.equal((await post('propresenter/slide/link', {...item, itemId:'opening-song'})).status, 409);
+  unstable = true;
+  assert.equal((await post('propresenter/slide/link', item)).status, 409);
+  await post('overrides', { itemId: 'welcome', video: true, source: 'estimate' });
+  const saved = new Store(directory).state.slideLinks['sample-abby:welcome'];
+  assert.equal(saved.slideId, slide);
+  assert.equal(saved.presentationId, presentation);
+  assert.deepEqual((await post('propresenter/slide/unlink', item)).body.slideLinks, {});
+});

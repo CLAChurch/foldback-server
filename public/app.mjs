@@ -407,6 +407,18 @@ function renderAdmin() {
   document.querySelector('#running-order').addEventListener('click', event => {
     const button = event.target.closest('button[data-advance]');
     if (button) action(button, async () => { data = await api('/api/demo/advance', { itemId: button.dataset.advance }); updateService(); });
+    const slide = event.target.closest('button[data-slide-link], button[data-slide-unlink]');
+    if (slide) {
+      action(slide, async () => {
+        const itemId = slide.closest('[data-item]').dataset.item;
+        const { id: serviceId, timeId } = data.service;
+        const operation = slide.hasAttribute('data-slide-link') ? 'link' : 'unlink';
+        data = await api('/api/propresenter/slide/' + operation, { itemId, serviceId, timeId });
+        updateService();
+        toast(operation === 'link' ? 'ProPresenter slide linked.' : 'ProPresenter slide unlinked.');
+      });
+      return;
+    }
     const link = event.target.closest('button[data-pro-link], button[data-t2-link], button[data-video-unlink]');
     if (!link) return;
     const row = link.closest('[data-item]');
@@ -615,11 +627,16 @@ function updateService() {
   stage.update(data.view);
   const container = document.querySelector('#running-order');
   if (!data.service) { container.innerHTML = '<div class="empty-order"><strong>Your running order will appear here.</strong><p>Load the sample service to check the layout, names, video estimates, and clocks.</p></div>'; return; }
-  container.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Item / person / description</th><th>Minutes</th><th>Video</th><th>Video source</th><th>${data.service.source === 'sample' ? 'Sample controls' : data.service.localControl ? 'Local control' : 'PCO Live'}</th></tr></thead><tbody>${data.service.items.map((item, index) => {
+  container.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Item / person / description</th><th>Minutes</th><th>Video</th><th>Video source</th><th>ProPresenter slide</th><th>${data.service.source === 'sample' ? 'Sample controls' : data.service.localControl ? 'Local control' : 'PCO Live'}</th></tr></thead><tbody>${data.service.items.map((item, index) => {
     const current = item.id === data.service.currentItemId;
     const local = data.service.localControl;
     const override = data.overrides[overrideKey(data.service.id, item.id)] || { video: false, source: 'auto' };
     const isT2 = override.source === 't2';
+    const slide = data.slideLinks[item.id];
+    const slideActions = `<div class="pco-actions pro-video-actions">
+      <button type="button" data-slide-link ${data.propresenter ? '' : 'disabled'}>${slide ? 'Relink active slide' : 'Link active slide'}</button>
+      ${slide ? '<button type="button" data-slide-unlink>Unlink slide</button>' : ''}
+      </div>${slide ? `<p class="hint">${escapeHTML(slide.name)} · Slide ${slide.index + 1}${slide.label ? ' · ' + escapeHTML(slide.label) : ''}${slide.connected ? '' : ' · Reconnect or relink'}</p>` : ''}`;
     const videoActions = override.video && override.source !== 'estimate' ? `
       <div class="pco-actions pro-video-actions">
         ${isT2
@@ -627,7 +644,7 @@ function updateService() {
           : `<button type="button" data-pro-link ${data.propresenter ? '' : 'disabled'}>${override.mediaId ? 'Change clip' : 'Choose clip'}</button>`}
         ${override.mediaId ? '<button type="button" data-video-unlink>Unlink</button>' : ''}
       </div>` : '';
-    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td><select name="source" aria-label="${escapeHTML(item.title)} video source" ${override.video ? '' : 'disabled'}><option value="auto" ${override.source === 'auto' ? 'selected' : ''}>ProPresenter · estimate until linked</option><option value="t2" ${isT2 ? 'selected' : ''}>Grass Valley T2</option><option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only</option></select>${videoActions}${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${local ? current ? 'Live locally' : 'Local running order' : current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
+    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td><select name="source" aria-label="${escapeHTML(item.title)} video source" ${override.video ? '' : 'disabled'}><option value="auto" ${override.source === 'auto' ? 'selected' : ''}>ProPresenter · estimate until linked</option><option value="t2" ${isT2 ? 'selected' : ''}>Grass Valley T2</option><option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only</option></select>${videoActions}${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}</td><td>${slideActions}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${local ? current ? 'Live locally' : 'Local running order' : current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
   }).join('')}</tbody></table></div><p class="hint table-note">${data.service.source === 'sample' ? 'Sample controls affect this preview and TV display only.' : data.service.localControl ? 'Use the local takeover controls to move through this cached order.' : 'This running order is read-only. Advance items in PCO Live; changes sync automatically.'}</p>`;
 }
 

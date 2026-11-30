@@ -143,6 +143,28 @@ export class ProPresenter {
     throw fail('This playlist is too large. Choose a smaller playlist or link the current video.', 502);
   }
 
+  async activeSlide(address) {
+    if (!address) return null;
+    const signal = this.signal();
+    const position = async () => {
+      const payload = await this.read(address, '/v1/presentation/slide_index', signal);
+      const index = payload?.presentation_index ?? payload?.presentation;
+      const id = index?.presentation_id;
+      if (!UUID.test(typeof id?.uuid === 'string' ? id.uuid : '') ||
+          !Number.isSafeInteger(index.index) || index.index < 0) return null;
+      return { presentationId: id.uuid.toLowerCase(), index: index.index,
+        name: typeof id.name === 'string' ? id.name.slice(0, 160) : 'Presentation' };
+    };
+    const before = await position();
+    if (!before) return null;
+    const slide = (await this.read(address, '/v1/status/slide', signal))?.current;
+    if (!UUID.test(typeof slide?.uuid === 'string' ? slide.uuid : '')) return null;
+    const after = await position();
+    if (!after || before.presentationId !== after.presentationId || before.index !== after.index) return null;
+    return { ...after, slideId: slide.uuid.toLowerCase(),
+      label: typeof slide.text === 'string' ? slide.text.replace(/\s+/g, ' ').trim().slice(0, 100) : '' };
+  }
+
   async capture(address) {
     if (!address) throw fail('Save the ProPresenter IP address and port first.', 400);
     if (!this.capturePending) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4 — ProPresenter slide links
+
+- Link the active ProPresenter presentation-layer slide to a running-order item for later cue-based timing.
+
 ## 0.5.3 — Timer diagnostics
 
 - Show the active timer source, playback fallback reason, and projected finish variance in the producer panel.
