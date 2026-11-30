@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0 — Final alpha installer and app update
+
+- Package pre-service checks, local takeover, timer diagnostics, slide links, armed PCO Live advancement, update protection, and rehearsal preview in one appliance release.
+- Include the scheduled-start guard and first-cue buffer in the app update and the matching Debian 13 ISO.
+
 ## 0.5.9 — Buffered first ProPresenter cue
 
 - Compare the first post-start slide with a recent pre-start observation so an armed gathering can catch a newly activated next cue at the scheduled start. Keep held rehearsal slides from advancing PCO.

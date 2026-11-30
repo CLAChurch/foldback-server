@@ -1,6 +1,6 @@
 # Foldback Server roadmap
 
-v0.5.0 is the current published development preview. It includes stage messages, Planning Center pre-service items, the ProPresenter playlist picker, Grass Valley T2 timing, and browser updates. Source milestones v0.5.1 through v0.5.9 add preflight, local takeover, timing diagnostics, slide links, opt-in slide advancement, in-service update protection, rehearsal preview, and the scheduled-start guard and first-cue buffer for slide advancement. Push incremental changes to GitHub as development progresses. The next packaged release target is **v0.6.0**, the last alpha with the beta features integrated. The first beta targets reliable operation through a full gathering on campus hardware.
+v0.6.0 is the final alpha and the first packaged release after v0.5.0. It includes stage messages, Planning Center pre-service items, the ProPresenter playlist picker, Grass Valley T2 timing, and browser updates. Source milestones v0.5.1 through v0.5.9 add preflight, local takeover, timing diagnostics, slide links, opt-in slide advancement, in-service update protection, rehearsal preview, and the scheduled-start guard and first-cue buffer for slide advancement. Push incremental changes to GitHub as development progresses. The **v0.6.0** app update and matching installer include these source milestones. The first beta targets reliable operation through a full gathering on campus hardware.
 
 ## First beta priorities
 

@@ -19,7 +19,7 @@ python3 -m unittest discover -s appliance/tests -v
 
 Use Node.js 20.19+ and Python 3.11+ for tooling. There are no npm dependencies, install step or frontend build. `npm start` serves the application at `http://localhost:3210/admin`; `/display` is the read-only stage view. The first pairing code is printed in the server console. Create a control-panel password of at least twelve characters. There is no default password or bundled PCO credential.
 
-The current development preview is **v0.5.0**. The GitHub release has an application update and a matching Debian 13 installer ISO. The current beta priorities and campus acceptance checks are maintained in [docs/NEXT.md](NEXT.md).
+The final alpha is **v0.6.0**. The GitHub release has an application update and a matching Debian 13 installer ISO. The current beta priorities and campus acceptance checks are maintained in [docs/NEXT.md](NEXT.md).
 
 Use `codex/` for new development branches. The user explicitly requested publishing this work to the church's GitHub and producing this Markdown transfer document. Preserve unrelated changes and never publish campus state or credentials.
 
@@ -68,7 +68,7 @@ Acceptance example: at 10:42 AM, a five-minute welcome starts; fifteen planned m
 
 Video flags start unchecked and follow the PCO item ID through renaming/reordering. Flagged items show **Video estimate**, based on original PCO start and planned duration, holding at zero. A linked ProPresenter or Grass Valley T2 clip can show **Video remaining**, follow pause/seek, and hold at zero; connection loss falls back to the original-start estimate. Unrelated loops or ambiguous media must not take over. Estimate-only override must remain available. Videos do not flash; To end on time can still overrun in steady red.
 
-## Implemented as of 0.5.0
+## Implemented as of 0.6.0
 
 - Standard-library Node HTTP/HTTPS server, password pairing, scrypt password hashes, sessions, origin checks, login throttling and session revocation.
 - Producer UI, scaled TV display, overflow preview, shared timing engine, sample service, video overrides and independent server-sent events.
@@ -78,7 +78,8 @@ Video flags start unchecked and follow the PCO item ID through renaming/reorderi
 - Debian 13 amd64 main-only offline USB installer, BIOS/UEFI boot, unique hostname/TLS identity, auto-start systemd service, local NetworkManager configuration and optional minimal X/Chromium direct-TV kiosk.
 - Manual GitHub/offline application updater with checksums, archive allowlist, compatibility checks, unprivileged preflight tests, private snapshots, health checks, automatic failed-start restoration, manual rollback and interruption recovery.
 - Producer stage messages, selected-gathering pre-service items, ProPresenter presentation and Media Bin playlist linking, and read-only Grass Valley T2 AMP timing.
-- Installation of a verified app update directly from the producer Updates page.
+- Installation of a verified app update directly from the producer Updates page, with a gathering-specific maintenance override during live service.
+- Pre-service checks and countdown, local takeover and confirmed return to PCO Live, timer-source diagnostics, linked slide timing with opt-in PCO advancement, and an isolated producer rehearsal preview.
 - GitHub CI for Node 20.19 and 24, and a version-tag workflow producing application-update **prereleases**. Private vulnerability reporting is enabled on the repository.
 
 ## PCO Live implementation details
@@ -143,10 +144,10 @@ Ethernet uses DHCP. Configure Wi-Fi locally using `sudo nmtui`. There is no SSH 
 
 ## Updates, rollback and release maintenance
 
-The default upstream is `CLAChurch/foldback-server`. Run updates manually outside gatherings. Public downloads need no campus GitHub token. On v0.4.4 or newer, use **Updates → Check for updates → Install update** in the producer panel. The console command for v0.5.0 is:
+The default upstream is `CLAChurch/foldback-server`. Run updates manually outside gatherings. Public downloads need no campus GitHub token. On v0.4.4 or newer, use **Updates → Check for updates → Install update** in the producer panel. The console command for v0.6.0 is:
 
 ```sh
-sudo foldback-update --install v0.5.0
+sudo foldback-update --install v0.6.0
 ```
 
 Future stable releases use:
@@ -163,7 +164,7 @@ The 0.2.0 ISO predates the updater. Download the standalone `foldback-update`, `
 ```sh
 sha256sum --check SHA256SUMS
 sudo install -o root -g root -m 0755 foldback-update /usr/local/bin/foldback-update
-sudo foldback-update --archive ./foldback-server-0.5.0-update.tar.gz --manifest ./update.json
+sudo foldback-update --archive ./foldback-server-0.6.0-update.tar.gz --manifest ./update.json
 ```
 
 The updater validates archive paths/checksum, Node/data-schema compatibility and application tests under `foldback`; stops writers; snapshots private data; atomically selects a release; installs only allowed helpers/units; and checks `/api/health` for the expected version. A failed start restores old code and pre-update data. It preserves server environment, TLS identity and campus settings/credentials. Browser sessions must log in again.
@@ -184,7 +185,7 @@ To publish a future app update: bump `package.json`, update the changelog/docs a
 
 ## Installer artifacts and licensing
 
-The current bootable ISO and matching release assets are attached to [v0.5.0](https://github.com/CLAChurch/foldback-server/releases/tag/v0.5.0). The original VM-validated ISO was `campus-foldback-0.2.0-debian13-amd64.iso` (818,216,960 bytes), SHA256:
+The current bootable ISO and matching release assets are attached to [v0.6.0](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.0). The original VM-validated ISO was `campus-foldback-0.2.0-debian13-amd64.iso` (818,216,960 bytes), SHA256:
 
 ```text
 9d70d04433ddc32211fd2072405d7e6898f7b00e2e7df0b5de6276156717f662
