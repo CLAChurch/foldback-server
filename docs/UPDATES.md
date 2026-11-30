@@ -6,18 +6,19 @@ The default upstream is `CLAChurch/foldback-server`. Future stable updates can b
 
 ## Install the updater once on the 0.2.0 appliance
 
-New image builds include `/usr/local/bin/foldback-update`. The existing 0.2.0 ISO predates it. On that appliance, log in locally as `campus-admin` and download these three assets from the **same** [published release](https://github.com/CLAChurch/foldback-server/releases):
+New image builds include `/usr/local/bin/foldback-update`. The historical 0.2.0 ISO predates it. On that appliance, log in locally as `campus-admin` and download the update assets from the **same** release. Use the v0.6.0 final alpha as the current example. [v0.6.0 release assets](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.0)
 
 - `foldback-update`
 - `update.json` and `SHA256SUMS`
 - `foldback-server-VERSION-update.tar.gz`
+- `CORPORATE-HANDOFF.md` and `PCO-LIVE.md`, which are listed in the update checksum file
 
 Use a USB if the appliance is offline. In the directory containing those files:
 
 ```sh
 sha256sum --check SHA256SUMS
 sudo install -o root -g root -m 0755 foldback-update /usr/local/bin/foldback-update
-sudo foldback-update --archive ./foldback-server-0.4.1-update.tar.gz --manifest ./update.json
+sudo foldback-update --archive ./foldback-server-0.6.0-update.tar.gz --manifest ./update.json
 ```
 
 Replace the archive version for later releases. Verify checksums before installing the root-level updater. Checksums detect corruption; obtain the package and checksum file from the intended trusted repository/release. They are not an independent signing system.
@@ -28,11 +29,11 @@ Pair the appliance and create its control-panel password before updating. The up
 
 Open **Updates** in the producer menu and click **Check for updates**. When a newer package is available, an appliance with browser installation enabled shows **Install update**. The server and stage display briefly restart during installation. During an active Planning Center gathering or local takeover, update checks remain available. Browser installation requires **Maintenance override…** and explicit confirmation for that gathering. The appliance checks again just before restarting, so a gathering that starts while an update is preparing can stop the install. Sign in again to see the result on the Updates page.
 
-The browser sends an authenticated request to the same verified appliance updater used from the console. It can install newer published packages from the official Foldback Server repository. The console remains available for offline updates, forks, and recovery. Schedule console updates outside service time. An appliance running an older release needs one console update to install the browser update helper. For a failed browser installation, the helper's log is in `journalctl -u foldback-web-update.service`.
+The browser sends an authenticated request to the same verified appliance updater used from the console. It can install newer published packages from the official Foldback Server repository. The console remains available for offline updates, forks, and recovery. Schedule console updates outside service time. Browser installation is available starting with v0.4.4. An appliance on an older release needs one console update to install the browser update helper. For a failed browser installation, the helper's log is in `journalctl -u foldback-web-update.service`.
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check
-sudo foldback-update --repository CLAChurch/foldback-server --install v0.4.1
+sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.0
 ```
 
 `--check` uses GitHub's latest stable release. If only prereleases exist, GitHub may return HTTP 404. Choose an explicit published tag for a development prerelease. Once a stable release exists, `--install latest` selects it. Read its release notes before running that command.

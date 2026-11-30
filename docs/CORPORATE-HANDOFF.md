@@ -1,6 +1,6 @@
 # Foldback Server — corporate Codex handoff
 
-Prepared November 23, 2026. Beta planning updated November 29, 2026. This is a self-contained project handoff for continuing development in a corporate Codex account. It contains no passwords, tokens, private keys or live church-account exports.
+Prepared November 23, 2026. Pilot status updated November 30, 2026. This is a self-contained project handoff for continuing development in a corporate Codex account. It contains no passwords, tokens, private keys or live church-account exports.
 
 ## Start here in the new account
 
@@ -100,13 +100,13 @@ The API guide is [PCO-LIVE.md](https://github.com/CLAChurch/foldback-server/blob
 
 ## What still requires work or external validation
 
-The PCO integration is **implemented**, but its real church-account permissions and response behavior have not been verified against an actual gathering. Automated/browser checks use isolated invented records. Do not represent them as a successful real-account connection. Use a non-production plan with two service times to verify starts, exclusions, assignments, split/declined scheduling, edits, logout independence, network loss and restart recovery.
+Graham confirmed that a personal access token could read a plan from the campus Planning Center account on v0.4.4. The v0.6.0 pilot still needs to verify Live behavior, slide advancement permissions, and OAuth. Automated and browser tests use isolated fixtures. Use a non-production plan with two service times to verify starts, exclusions, assignments, split/declined scheduling, edits, logout independence, network loss and restart recovery.
 
-ProPresenter playback telemetry and Grass Valley T2 AMP timing are implemented. Validate the linked-clip countdown, pause, seek, and estimate fallback on the campus ProPresenter and physical T2. The automated T2 test uses a simulated AMP device.
+ProPresenter playback telemetry and Grass Valley T2 AMP timing are implemented. Graham connected to campus ProPresenter on an earlier build and reported that Foldback was reading the wrong file. Verify the intended file through the presentation playlist picker on v0.6.0. Validate the linked-clip countdown, pause, seek, and estimate fallback on the campus ProPresenter and physical T2. The automated T2 test uses a simulated AMP device.
 
 The candidate ProPresenter stage route is a web-page fill pointing at the campus `/display` URL. Actual second-foldback routing, embedded browser behavior, certificate trust and event-stream support need testing on current Mac and Windows installations. Direct TV mode must work when ProPresenter is closed.
 
-Physical HP/Lenovo hardware, HDMI/DisplayPort, Wi-Fi chipsets/firmware, display reconnection, farthest-position readability and real service-time reliability remain unverified. Secure Boot is unsupported by the unsigned derivative ISO. Hardware requiring proprietary firmware is not included in this Debian-main-only build.
+Graham confirmed stage output on a physical monitor connected directly to the campus appliance. Additional HP/Lenovo hardware, HDMI/DisplayPort connector coverage, Wi-Fi, reconnection, stage readability, and full-service reliability remain open. Secure Boot is unsupported by the unsigned derivative ISO. Hardware requiring proprietary firmware is not included in this Debian-main-only build.
 
 ## Source map
 
@@ -201,7 +201,7 @@ Original app/appliance scripts are MIT. The bundled font is SIL OFL 1.1. Debian/
 
 ## Validation and next actions for the corporate account
 
-Existing installer validation covers actual BIOS/UEFI USB boot, disk-erasure cancellation without disk changes, offline installation, installed-disk boot without USB, HTTPS/pairing, direct/ProPresenter local-renderer switching, and state after restart/power-off in VMs.
+The v0.6.0 installer was verified in VMs for BIOS and UEFI USB boot, disk-erasure cancellation, offline installation, boot from the installed disk, HTTPS pairing, output-mode switching, and state after restart. The v0.5.0 browser update to v0.6.0 and rollback preserved the test appliance password, campus settings, and stage message.
 
 The app suite covers the clock acceptance examples, video safety/fallback, auth/session/origin checks, durable state and OAuth refresh. PCO Live checks cover read-only service catalogs/selection, per-service lengths/exclusions, direct/position/note names, independent producer logout, skips/retakes, missing starts, edits, outages/reconnect, pagination safety, rate limiting, restart, background polling, shutdown cancellation and cross-organization invalidation. Python checks cover disk selection/confirmation and update success/failure/rollback/recovery. Browser checks use invented records to select a gathering, follow an advance and show stale/recovered video timing.
 

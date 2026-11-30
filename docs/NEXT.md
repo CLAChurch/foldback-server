@@ -1,6 +1,6 @@
 # Foldback Server roadmap
 
-v0.6.0 is the final alpha and the first packaged release after v0.5.0. It includes stage messages, Planning Center pre-service items, the ProPresenter playlist picker, Grass Valley T2 timing, and browser updates. Source milestones v0.5.1 through v0.5.9 add preflight, local takeover, timing diagnostics, slide links, opt-in slide advancement, in-service update protection, rehearsal preview, and the scheduled-start guard and first-cue buffer for slide advancement. Push incremental changes to GitHub as development progresses. The **v0.6.0** app update and matching installer include these source milestones. The first beta targets reliable operation through a full gathering on campus hardware.
+v0.6.0 is the published final alpha. Its app update and matching Debian 13 installer include all six beta priorities below. The next milestone is the campus pilot on v0.6.0. Use the acceptance checks to decide when to tag beta. [v0.6.0 release](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.0)
 
 ## First beta priorities
 
@@ -24,9 +24,11 @@ The pre-service cue, slide-specific timing, and schedule-recovery ideas were rev
 
 Run a full rehearsal using a non-production plan on the pilot campus appliance. Compare the selected gathering and countdowns with PCO Live. Compare a PCO Live-timed item with an item that starts on a specific ProPresenter slide. Verify that intro and unrelated slides leave the linked start alone. With slide-driven PCO advance armed on the test gathering, check permissions, a matching next cue, duplicate and out-of-order cues, and a concurrent manual advance. Pause and seek linked clips on installed ProPresenter and the physical T2. Disconnect Ethernet mid-item, advance locally, reconnect, and verify that the producer can preview the PCO state and return to live sync. The producer should be able to identify the active timer source and recover from the outage from the panel.
 
-## Planning Center: account-backed validation
+## Planning Center account validation
 
-Implemented in 0.4.0: service-type/plan/service-time selection, persisted campus defaults, read-only Live polling, per-service item lengths/exclusions, assignments/person-note fallback, pagination, API pacing/backoff, stale state, edit reconciliation and original-start recovery. Automated and browser checks use invented records; they do not establish real church-account behavior.
+**Confirmed on v0.4.4** — Graham used a personal access token with the campus Planning Center account and successfully read a plan. The v0.6.0 pilot still needs to verify Live timing, slide-driven advancement, and OAuth separately.
+
+Implemented in 0.4.0: service-type/plan/service-time selection, persisted campus defaults, read-only Live polling, per-service item lengths/exclusions, assignments/person-note fallback, pagination, API pacing/backoff, stale state, edit reconciliation and original-start recovery. Automated and browser checks use simulated Planning Center records. The reported campus result above confirms basic plan access.
 
 1. Connect the church account through the secure campus UI; do not place credentials in chat, Git or handoff files.
 2. Use a non-production plan with two specific service times. Compare actual PCO ItemTime starts, lengths/exclusions and planned finish with the app.
@@ -38,7 +40,9 @@ Follow [PCO-LIVE.md](PCO-LIVE.md) for details and account-backed acceptance chec
 
 ## ProPresenter
 
-- Target the current releases on Mac and Windows, as confirmed by Graham. Record Abby's exact build and platform when connecting, and verify the installed API behavior. Version information is no longer an outstanding prerequisite from Graham.
+**Campus result** — Graham connected Foldback to ProPresenter on an earlier build and reported that Foldback was reading the wrong file. Retest with v0.6.0 by choosing the intended file from a presentation playlist and comparing its countdown while the clip plays, pauses, and seeks. Also confirm fallback when a different clip is playing.
+
+- Record the installed ProPresenter version and OS at each test campus. Check the API and stage output on Mac and Windows.
 - Test a stage-layout shape with a web-page fill pointing at the server's `/display` URL, following Renewed Vision's documented stage-screen support. Confirm the embedded browser loads the page and event stream, then assign that layout to the second foldback output.
 - Demonstrate the stable stage URL through the actual second-foldback routing on the Mac and Windows installations. Web rendering, frame policy, and output behavior must be proven on installed versions; a browser screenshot does not prove ProPresenter compatibility.
 - Link a test clip to a test plan item. Verify that the live countdown follows pause, seek and finish, and that unrelated loops, loss of connection and a PCO item change return the display to the appropriate estimate.
@@ -50,7 +54,9 @@ Follow [PCO-LIVE.md](PCO-LIVE.md) for details and account-backed acceptance chec
 
 ## Appliance and release validation
 
-Implemented: Debian 13 main-only offline USB installer, BIOS/UEFI boot paths, disk-specific erase confirmation, automatic systemd startup, unique hostname/TLS identity, local NetworkManager setup, optional X/Chromium kiosk and saved output selection. The v0.5.0 ISO passed BIOS and UEFI VM boot, offline installation, and installed-system checks. The v0.4.4 producer panel was exercised through a v0.5.0 upgrade in a VM.
+**Campus result** — Graham confirmed that the stage display worked on a physical monitor connected directly to the appliance. ProPresenter webview routing, connector-specific coverage, and reconnect behavior remain open.
+
+**VM results for v0.6.0** — The ISO booted as USB in BIOS and UEFI, installed offline, and rebooted in both firmware modes with the USB removed. The existing v0.5.0 producer panel installed the v0.6.0 archive in a VM. Rollback to v0.5.0 preserved the password, campus settings, and stage message. [Installer validation results](https://github.com/CLAChurch/foldback-server/releases/download/v0.6.0/VM-VALIDATION.txt)
 
 Remaining:
 

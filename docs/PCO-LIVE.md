@@ -1,6 +1,6 @@
 # Planning Center Live synchronization
 
-Normal Services synchronization is read-only. v0.5.5 adds an explicitly armed Next Item action from a mapped ProPresenter slide. Automated checks and browser tests use invented API records. A real church-account validation is still required before operational use.
+Normal Services synchronization is read-only. v0.5.5 adds an explicitly armed Next Item action from a mapped ProPresenter slide. Automated checks and browser tests use invented API records. Graham confirmed plan reads with a campus personal access token on v0.4.4. Live timing and armed advancement on v0.6.0 still require a real-account rehearsal.
 
 ## Connect and choose the gathering
 
@@ -21,7 +21,7 @@ The Live association's `current_item_time` identifies the current item, service 
 
 No start is invented from local polling time. A temporarily absent start can use the persisted value only for the same current item, ItemTime and selected service time. A real skip/backtrack/retake uses the start PCO provides. Later edits and reorder changes keep the original active start and video context. Overrides are keyed by organization, service type, plan and item ID, and survive renaming/reordering and service-time changes within a plan.
 
-While PCO is on another gathering, a header, an excluded item, or a post-service item, the display shows an explicit waiting state. Scheduled pre-service items use the same live countdown as in-service items. Completion clears the active countdown. The selected plan remains visible in the producer running order.
+While PCO is on another gathering, a header, an excluded item, or a post-service item, the display shows an explicit waiting state. While waiting for the selected gathering, the countdown targets the first included pre-service cue or the scheduled service start. Once a pre-service cue goes live, its timer works the same way as an in-service item. Completion clears the active countdown. The selected plan remains visible in the producer running order.
 
 ## People and note privacy
 
@@ -35,11 +35,11 @@ Only the selected Person-note category and resolved display names are persisted 
 
 Live is normally read about every two seconds. Plan, service-time, running-order and assignment snapshots refresh about every ten seconds. Large paginated rosters/plans and API pacing can make a full cycle longer. Reads are serialized with OAuth refresh and configuration operations so tokens cannot race. A producer operation waits for the current background cycle, then pauses scheduling until it completes.
 
-All Services requests are GET. The adapter never calls the Live control actions or creates/updates PCO plans. OAuth token exchange/refresh uses its separate POST endpoint.
+Normal synchronization reads Services. When the producer explicitly arms slide advancement, Foldback can send a single Next Item action after checking the gathering, Live permission, and exact next cue. It confirms the move through Live and disarms if it cannot confirm the result. OAuth token exchange and refresh use a separate endpoint.
 
 Pagination follows at most 50 pages per collection, validates origin/path and rejects repeated pages or duplicate primary records. HTTP requests have a ten-second timeout and read transactions have a thirty-second deadline. Incomplete/ambiguous snapshots are not partially committed.
 
-The client pins Services API version `2018-11-01`, reads rate headers to pace requests, honors HTTP 429 `Retry-After`, and uses exponential retry up to a minute between normal failure retries. Long provider retry windows remain blocked, checked in bounded timer chunks. Last-known data remains visible; elapsed clocks continue from their UTC timestamp. Missing successful data for fifteen seconds, or an explicit failure, shows a stale warning. Reconnection loads a fresh snapshot and clears the warning. A failed manual connection test leaves an existing service eligible for automatic recovery; new selections still require verified access.
+The client pins Services API version `2018-11-01`, reads rate headers to pace requests, honors HTTP 429 `Retry-After`, and uses exponential retry up to a minute between normal failure retries. Long provider retry windows remain blocked, checked in bounded timer chunks. Last-known data remains visible; elapsed clocks continue from their UTC timestamp. Missing successful data for fifteen seconds, or an explicit failure, shows a stale warning. Reconnection loads a fresh snapshot. If the producer took local control, the stage follows the cached order until the producer previews and confirms the return to PCO Live. A failed manual connection test leaves an existing service eligible for automatic recovery; new selections still require verified access.
 
 Heartbeat timestamps update in memory. Durable writes happen for meaningful service changes, selections and overrides, avoiding an fsync on every unchanged polling heartbeat. Startup marks cached PCO state disconnected until a successful read.
 
@@ -51,8 +51,9 @@ Use a non-production PCO test plan/time under the church account. Record the cam
 2. Take an item live in PCO and compare its original start with the app's clock. Edit a later duration, reorder later items, skip, backtrack and retake an item; confirm expected elapsed timing.
 3. Check direct-person, team-position, unconfirmed/declined/split-time assignments and the chosen Person-note category. Confirm the real API's scheduling fields match the documented mapping.
 4. Close/log out of the producer panel. Advance in PCO and verify the independent TV changes. Restart the server mid-item and verify the same original start is recovered.
-5. Simulate Internet loss during a flagged video. Confirm stale warning, continuing estimate, retained overrides and automatic recovery. Confirm completion and a switch to another gathering do not leave a false live countdown.
-6. Test linked ProPresenter playback timing with a flagged item in a test plan. Test the ProPresenter web-fill route and direct HDMI/DisplayPort on the actual hardware separately.
+5. Disconnect the Internet during a flagged video. Confirm the stale warning and continuing estimate. Take local control and advance the cached order, then reconnect and preview and confirm the return to PCO Live. Confirm completion and a switch to another gathering do not leave a false live countdown.
+6. Test a linked ProPresenter clip from the intended presentation playlist, including pause, seek, and fallback when the player shows another clip. Test the ProPresenter webview and direct monitor separately.
+7. On the test gathering, arm slide advancement. Verify that a held rehearsal slide stays inert, a new matching next cue can advance at the scheduled start, and duplicates, out-of-order cues, and a manual advance are handled correctly.
 
 ## Official references
 

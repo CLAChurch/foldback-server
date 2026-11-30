@@ -37,7 +37,7 @@ The app deliberately does not label the current sample as connected to PCO. Play
 - [ProPresenter API](https://openapi.propresenter.com/): documented current-content transport and video-countdown endpoints. A countdown value alone is insufficient to establish the current PCO item's video identity.
 - [Renewed Vision stage-screen guide](https://support.renewedvision.com/hc/en-us/articles/360041407794-Using-a-Stage-Screen-to-its-Full-Potential): stage-layout shapes support a web-page fill. This is the documented candidate for routing the local display URL; actual second-foldback rendering still requires a campus test.
 
-Connection setup, plan/time selection and read-only PCO Live synchronization are implemented and tested with invented provider records. Actual account permissions, OAuth registration, selected-service behavior and assignments still need account-backed validation. See PCO-LIVE.md and CORPORATE-HANDOFF.md.
+Graham confirmed a campus Planning Center plan read with a personal access token on v0.4.4. Live timing, assignments, OAuth registration, and permissions for armed slide advance remain v0.6.0 pilot checks. See [the pilot roadmap](NEXT.md) and [the Planning Center guide](PCO-LIVE.md).
 - Publish as Foldback Server in `CLAChurch/foldback-server`, public, MIT for original code. Keep publishing authentication separate from the developer’s personal GitHub default.
 - Updates are explicit, versioned GitHub release packages with health checks, private backups and rollback; never automatically restart a gathering for an update.
 

@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Development preview:** the display, timing engine, persistent settings, Planning Center Live synchronization, ProPresenter and Grass Valley T2 video timing, and Debian USB installer are implemented. **Campus validation of the integrations and physical hardware is ongoing.** Use this release for pilot evaluation before relying on it during a gathering.
+**Current release: v0.6.0 final alpha.** The app update and bootable Debian installer include the beta feature set for campus rehearsal. The remaining work before beta is to run the release through a full gathering on campus hardware.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -18,20 +18,20 @@ A self-hosted stage display and password-protected control panel for churches. O
 | Now/Next, people/notes, countdown, end-on-time and projected finish | Implemented for sample and selected PCO services |
 | Independent display updates and timing after closing the panel | Implemented |
 | Durable campus settings, item starts and video overrides | Implemented |
-| Per-install Planning Center OAuth/token setup and Services access test | Implemented; real church account verification pending |
-| Real plan/time selection, assignments and PCO Live polling | Implemented; account-backed validation pending |
-| ProPresenter playback telemetry | Implemented using the presentation layer; installed Mac and Windows builds still need validation |
+| Per-install Planning Center OAuth/token setup and Services access test | Campus personal access token read a plan on v0.4.4. OAuth account validation pending. |
+| Real plan/time selection, assignments and PCO Live polling | Campus plan read confirmed on v0.4.4. Verify gathering selection, assignments and Live timing on v0.6.0. |
+| ProPresenter playback telemetry | Campus connection worked on an earlier build. Verify the intended file with the v0.6.0 presentation playlist picker. |
 | Grass Valley T2 playback telemetry | AMP integration tested with a simulated device. Campus hardware validation pending. |
-| Direct TV kiosk; stop local renderer for ProPresenter mode | Implemented; physical hardware tests pending |
+| Direct TV kiosk and ProPresenter routing | Campus direct-monitor output worked. ProPresenter webview routing still needs validation. |
 | Debian 13 amd64 offline USB install, BIOS and UEFI | VM tested; Secure Boot unsupported |
 | Ethernet and local Wi-Fi configuration | Included; chipset compatibility must be tested |
-| Manual versioned app updates, private backups and rollback | Included in 0.3.0; see update guide |
+| Browser updates, private backups and rollback | v0.5.0 → v0.6.0 upgrade and rollback verified in a VM. Campus appliance verification is pending. |
 
 The server works independently of the Mac or Windows machine running ProPresenter. Rendering `/display` inside an actual ProPresenter stage output still needs testing on both platforms.
 
 ## Releases
 
-Starting with **0.4.1**, each release is prepared with two installation options: a bootable Debian 13 amd64 USB ISO for a fresh installation and a versioned application package for an existing appliance. The historical 0.2.0 installer is archived with the 0.3.0 release. Bootstrap the updater once on an existing 0.2.0 appliance using [these instructions](docs/UPDATES.md).
+The v0.6.0 final alpha includes a bootable Debian 13 amd64 ISO for a fresh installation and a versioned app update for existing appliances. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.0 release assets](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.0) · [Update and bootstrap instructions](docs/UPDATES.md)
 
 The tag workflow stages the application update in a GitHub draft. Maintainers build and validate the ISO from the same tag and attach it with matching sources, checksums and notices before publishing.
 
@@ -79,7 +79,7 @@ On an appliance with the updater installed:
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check
-sudo foldback-update --repository CLAChurch/foldback-server --install v0.4.1
+sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.0
 sudo foldback-update --rollback
 ```
 
@@ -105,11 +105,11 @@ Use HTTPS for credential entry from another computer. Plain HTTP credential setu
 
 **Personal token · own church only** is available for an internal integration in a single Planning Center organization, with credentials belonging to that church. Enter that account's token Application ID and Secret, plus a contact email for API identification. This is not the sign-in method for a published multi-church integration.
 
-Credentials inherit the Planning Center user's permissions. The connection test reads only `/services/v2` to verify Services access and display the organization's name. This verifies the connection, not a particular plan. Select a service separately to load its item timing and assignments; account-backed checks remain required. Authentication uses Planning Center's token endpoints; the app does not write service data or take control of Live.
+Credentials inherit the Planning Center user's permissions. The connection test reads only `/services/v2` to verify Services access and display the organization's name. Select a service separately to test its item timing and assignments. OAuth uses Planning Center's token endpoints.
 
 Leave both credential fields blank when saving an unchanged connection. Enter both to replace it. **Remove saved connection** clears this installation's stored credentials/tokens without revoking another campus's access. To revoke provider access, use Planning Center's developer settings.
 
-See [Planning Center's authentication guidance](https://api.planningcenteronline.com/docs/overview/authentication). Actual OAuth registration and church-account behavior have not yet been tested with a church account; automated checks use an isolated fake provider.
+See [Planning Center's authentication guidance](https://api.planningcenteronline.com/docs/overview/authentication). Actual OAuth registration still needs a campus test. The personal access token test on v0.4.4 confirmed access to a campus plan.
 
 ## Follow a Planning Center service
 
