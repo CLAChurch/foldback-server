@@ -39,7 +39,7 @@ export function createPanelUpdater(directory, runtime) {
       ? result : pending ?? result;
     return { available: true, job };
   };
-  const enqueue = tag => {
+  const enqueue = (tag, maintenanceFor) => {
     const current = status();
     if (!current.available) throw Object.assign(new Error('Panel installation is unavailable on this appliance.'), { status: 503 });
     if (['queued', 'installing'].includes(current.job?.state)) {
@@ -48,7 +48,7 @@ export function createPanelUpdater(directory, runtime) {
     const job = { id: randomUUID(), tag, at: Date.now() };
     const incoming = join(directory, `.update-${job.id}.tmp`);
     try {
-      writeFileSync(incoming, JSON.stringify(job), { flag: 'wx', mode: 0o600 });
+      writeFileSync(incoming, JSON.stringify({ ...job, maintenanceFor }), { flag: 'wx', mode: 0o600 });
       linkSync(incoming, queuePath);
     } catch (error) {
       if (error.code === 'EEXIST') throw Object.assign(new Error('An update is already queued.'), { status: 409 });

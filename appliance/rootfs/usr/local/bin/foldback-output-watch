@@ -55,7 +55,11 @@ def read_request(path, user_id):
         if isinstance(request, dict):
             request_id, tag, at = (request.get(name) for name in ('id', 'tag', 'at'))
             if valid_request(request_id, tag) and type(at) is int and 0 <= milliseconds() - at < 30000:
-                return request_id, tag
+                maintenance = request.get('maintenanceFor')
+                if maintenance is None or (isinstance(maintenance, str) and len(maintenance) <= 500
+                        and isinstance(parts := json.loads(maintenance), list) and len(parts) == 2
+                        and all(isinstance(part, str) and part for part in parts)):
+                    return request_id, tag, maintenance
     except (OSError, ValueError):
         pass
     path.unlink(missing_ok=True)
@@ -75,13 +79,16 @@ def dispatch(directory, path, user_id):
     request = read_request(path, user_id)
     if request is None:
         return
-    request_id, tag = request
+    request_id, tag, maintenance = request
     record(directory, request_id, tag, 'installing')
     path.unlink(missing_ok=True)
     try:
-        subprocess.run(['/usr/bin/systemd-run', '--no-block', '--collect', '--unit', UNIT,
-                        '--property=Type=exec', '/usr/local/bin/foldback-output-watch',
-                        '--install-update', request_id, tag], check=True)
+        command = ['/usr/bin/systemd-run', '--no-block', '--collect', '--unit', UNIT,
+                   '--property=Type=exec', '/usr/local/bin/foldback-output-watch',
+                   '--install-update', request_id, tag]
+        if maintenance is not None:
+            command.append(maintenance)
+        subprocess.run(command, check=True)
     except (OSError, subprocess.CalledProcessError):
         record(directory, request_id, tag, 'failed')
 
@@ -92,7 +99,7 @@ def installed_version():
     return json.loads((app/'package.json').read_text())['version']
 
 
-def install_update(request_id, tag):
+def install_update(request_id, tag, maintenance=None):
     if not valid_request(request_id, tag):
         raise SystemExit('Invalid Foldback update request')
     state = 'failed'
@@ -100,8 +107,16 @@ def install_update(request_id, tag):
         current = TAG.fullmatch('v' + installed_version())
         if not current or tuple(map(int, TAG.fullmatch(tag).groups())) <= tuple(map(int, current.groups())):
             raise ValueError('The producer panel can only install a newer release.')
-        subprocess.run(['/usr/local/bin/foldback-update', '--repository', REPOSITORY, '--install', tag], check=True)
-        state = 'installed'
+        command = ['/usr/local/bin/foldback-update', '--repository', REPOSITORY, '--install', tag, '--browser-install']
+        if maintenance is not None:
+            command.extend(['--maintenance-for', maintenance])
+        try:
+            subprocess.run(command, check=True)
+            state = 'installed'
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 3:
+                raise
+            state = 'blocked'
     finally:
         record(RUNTIME, request_id, tag, state)
 
@@ -129,7 +144,7 @@ def watch():
 
 if __name__ == '__main__':
     import sys
-    if len(sys.argv) == 4 and sys.argv[1] == '--install-update':
+    if len(sys.argv) in (4, 5) and sys.argv[1] == '--install-update':
         install_update(*sys.argv[2:])
     elif len(sys.argv) == 1:
         watch()

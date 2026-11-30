@@ -26,9 +26,9 @@ Pair the appliance and create its control-panel password before updating. The up
 
 ## Check and install future versions
 
-Open **Updates** in the producer menu and click **Check for updates**. When a newer package is available, an appliance with browser installation enabled shows **Install update**. Apply updates outside service time. The server and stage display briefly restart. Sign in again to see the result on the Updates page.
+Open **Updates** in the producer menu and click **Check for updates**. When a newer package is available, an appliance with browser installation enabled shows **Install update**. The server and stage display briefly restart during installation. During an active Planning Center gathering or local takeover, update checks remain available. Browser installation requires **Maintenance override…** and explicit confirmation for that gathering. The appliance checks again just before restarting, so a gathering that starts while an update is preparing can stop the install. Sign in again to see the result on the Updates page.
 
-The browser sends an authenticated request to the same verified appliance updater used from the console. It can install newer published packages from the official Foldback Server repository. The console remains available for offline updates, forks, and recovery. An appliance running an older release needs one console update to install the browser update helper. For a failed browser installation, the helper's log is in `journalctl -u foldback-web-update.service`.
+The browser sends an authenticated request to the same verified appliance updater used from the console. It can install newer published packages from the official Foldback Server repository. The console remains available for offline updates, forks, and recovery. Schedule console updates outside service time. An appliance running an older release needs one console update to install the browser update helper. For a failed browser installation, the helper's log is in `journalctl -u foldback-web-update.service`.
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check

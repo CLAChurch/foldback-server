@@ -63,6 +63,15 @@ export function serviceOnStage({ service, manualTakeover, slideStart, slideLinks
   return service;
 }
 
+export function updateProtection(service) {
+  if (service?.source !== 'pco' || service.status === 'complete') return null;
+  if (!service.localControl && !['live', 'outside-service'].includes(service.status) && !service.currentItemId) return null;
+  return {
+    gathering: JSON.stringify([service.id, service.timeId]),
+    message: service.localControl ? 'Local takeover is active.' : 'The selected Planning Center gathering is live.',
+  };
+}
+
 export function pcoFresh(service, now) {
   const age = now - Date.parse(service?.lastSuccessAt);
   return service?.source === 'pco' && service.connected && age >= 0 && age <= STALE_AFTER_MS;

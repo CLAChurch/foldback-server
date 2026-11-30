@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 import { Store } from './store.mjs';
 import { Sessions, pairingCode, hashPassword, verifyPassword } from './auth.mjs';
-import { activeStageMessage, displayState, overrideKey, sampleService, serviceOnStage, stageMessageItem, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from './model.mjs';
+import { activeStageMessage, displayState, overrideKey, sampleService, serviceOnStage, stageMessageItem, updateProtection, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from './model.mjs';
 import { PlanningCenter, connectionInfo, CALLBACK_PATH } from './pco.mjs';
 import { physicalOutputs } from './hardware.mjs';
 import { LiveSync } from './pco-live.mjs';
@@ -257,7 +257,11 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         if (path.endsWith('/check')) return json(response, { ...releases, ...panelUpdater.status() });
         if (!sessions.valid(request)) fail(401, 'Please log in.');
         if (!releases.update || body.tag !== releases.update.tag) fail(409, 'Check for updates again and select the available release.');
-        return json(response, { job: panelUpdater.enqueue(releases.update.tag) }, 202);
+        const protection = updateProtection(serviceOnStage(store.state));
+        if (protection && body.maintenanceFor !== protection.gathering) {
+          fail(409, `${protection.message} Use the maintenance override to install now.`);
+        }
+        return json(response, { job: panelUpdater.enqueue(releases.update.tag, protection?.gathering) }, 202);
       }
       if (path.startsWith('/api/pco/')) {
         if (path !== '/api/pco/defer') requirePrivateTransport(request);

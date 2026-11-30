@@ -1,5 +1,5 @@
 import { createStage } from '/stage.mjs';
-import { durationText, localTime, overrideKey, pcoFresh, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from '/lib/model.mjs';
+import { durationText, localTime, overrideKey, pcoFresh, updateProtection, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from '/lib/model.mjs';
 import { renderPlanningCenter } from '/pco.mjs';
 import { createServicePicker } from '/service-picker.mjs';
 import { createProPresenterPicker } from '/propresenter.mjs';
@@ -111,6 +111,7 @@ function renderAdmin() {
         <a id="update-release" target="_blank" rel="noopener">Open GitHub release</a>
         <p class="hint" id="update-command"></p>
         <button type="button" class="primary" id="install-update" hidden>Install update</button>
+        <button type="button" id="maintenance-update" hidden>Maintenance override…</button>
       </div>
       <p class="hint" id="install-status" role="status" hidden></p>
     </section>`);
@@ -143,27 +144,35 @@ function renderAdmin() {
   const updateStatusText = document.querySelector('#update-status');
   const updateDetails = document.querySelector('#update-details');
   const installButton = document.querySelector('#install-update');
+  const maintenanceButton = document.querySelector('#maintenance-update');
   const installStatus = document.querySelector('#install-status');
   const updateCommand = document.querySelector('#update-command');
   const updateView = navigation.signal;
   let installState = data.system.webUpdate;
   let selectedUpdate = null;
+  let protection = updateProtection(data.view.service);
+  let submitting = false;
+  let installError = '';
   const installing = () => ['queued', 'installing'].includes(installState.job?.state);
   const showInstallState = () => {
     const { job, available } = installState;
-    installButton.hidden = !available || !selectedUpdate || (job?.state === 'installed' && job.tag === selectedUpdate.tag);
-    installButton.disabled = installing();
-    installStatus.hidden = !job;
+    const canInstall = available && selectedUpdate && !(job?.state === 'installed' && job.tag === selectedUpdate.tag);
+    installButton.hidden = !canInstall || Boolean(protection);
+    maintenanceButton.hidden = !canInstall || !protection;
+    installButton.disabled = maintenanceButton.disabled = submitting || installing();
+    installStatus.hidden = !job && !installError;
     const messages = {
       queued: 'Update queued. Foldback will restart during installation.',
       installing: 'Installing update. Foldback will restart.',
       installed: 'Update installed.',
+      blocked: 'Installation stopped because a gathering became active.',
       failed: 'The update did not complete.',
     };
-    installStatus.textContent = job ? `${job.tag} · ${messages[job.state] ?? ''}` : '';
-    updateCommand.textContent = !selectedUpdate || !data.system.appliance ? '' : available
-      ? 'Install outside service time. Foldback and its displays will restart.'
-      : `Run on the server console outside service time: ${selectedUpdate.command}`;
+    installStatus.textContent = installError || (job ? `${job.tag} · ${messages[job.state] ?? ''}` : '');
+    updateCommand.textContent = !selectedUpdate ? '' : available
+      ? protection ? `${protection.message} Installing now will restart Foldback and interrupt the stage display.`
+        : 'Install outside service time. Foldback and its displays will restart.'
+      : data.system.appliance ? `Run on the server console outside service time: ${selectedUpdate.command}` : '';
   };
   async function monitorInstall() {
     if (updateView.aborted) return;
@@ -177,18 +186,27 @@ function renderAdmin() {
     }
     if (installing()) setTimeout(monitorInstall, 2000);
   }
-  installButton.onclick = async () => {
-    if (installing() || !selectedUpdate) return;
-    installButton.disabled = true;
+  async function installUpdate(maintenanceFor) {
+    if (submitting || installing() || !selectedUpdate) return;
+    submitting = true;
+    installError = '';
+    showInstallState();
     try {
-      const { job } = await api('/api/updates/install', { tag: selectedUpdate.tag });
+      const { job } = await api('/api/updates/install', { tag: selectedUpdate.tag, maintenanceFor });
       installState = { ...installState, job };
-      showInstallState();
       setTimeout(monitorInstall, 2000);
     } catch (error) {
-      installStatus.hidden = false;
-      installStatus.textContent = error.message;
-      installButton.disabled = false;
+      installError = error.message;
+    } finally {
+      submitting = false;
+      if (!updateView.aborted) showInstallState();
+    }
+  }
+  installButton.onclick = () => installUpdate();
+  maintenanceButton.onclick = () => {
+    const current = protection;
+    if (current && confirm(`${current.message} Installing will interrupt the stage display. Install now for maintenance?`)) {
+      void installUpdate(current.gathering);
     }
   };
   showInstallState();
@@ -200,6 +218,7 @@ function renderAdmin() {
     try {
       const { update, available, job } = await api('/api/updates/check', {});
       installState = { available, job };
+      installError = '';
       selectedUpdate = update;
       showInstallState();
       updateStatusText.textContent = update
@@ -520,6 +539,8 @@ function renderAdmin() {
   });
   events.addEventListener('state', async event => {
     const view = JSON.parse(event.data); stage.update(view); picker.status(view); updateStatus(view);
+    protection = updateProtection(view.service);
+    showInstallState();
     showMessageStatus(view.stageMessage);
     updatePreflight(view);
     updateManualControls(view);

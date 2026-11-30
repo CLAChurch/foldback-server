@@ -146,6 +146,45 @@ test('panel installation queues only the available GitHub update and exposes pro
   assert.equal((await send('/api/updates/status', undefined, cookie)).body.job.state, 'installed');
 });
 
+test('browser updates need a gathering-specific maintenance confirmation while service is active', async t => {
+  const runtime = mkdtempSync(join(tmpdir(), 'foldback-guarded-update-'));
+  t.after(() => rmSync(runtime, { recursive: true, force: true }));
+  const tag = 'v7.0.0';
+  const { app, send, auth, directory } = await setup(t, {
+    updateRuntimeDir: runtime,
+    updateFetch: async () => Response.json([{
+      tag_name: tag, draft: false, prerelease: true,
+      assets: ['update.json', 'foldback-server-7.0.0-update.tar.gz'].map(name => ({ name, state: 'uploaded' })),
+    }]),
+  });
+  const cookie = await auth();
+  const service = { id: 'pco:900:10:20', timeId: '30', source: 'pco', status: 'live', items: [] };
+  app.store.update(state => { state.service = service; });
+  const request = join(directory, 'web-update-request.json');
+  const install = (body = {}) => send('/api/updates/install', { tag, ...body }, cookie);
+  const check = await send('/api/updates/check', {}, cookie);
+  assert.equal(check.status, 200);
+  assert.equal(check.body.update.tag, tag);
+  assert.equal((await install()).status, 409);
+  assert.equal((await install({maintenanceFor:true})).status, 409);
+  assert.equal((await install({maintenanceFor:JSON.stringify([service.id, '31'])})).status, 409);
+  assert.throws(() => readFileSync(request), {code:'ENOENT'});
+  const maintenanceFor = JSON.stringify([service.id, service.timeId]);
+  assert.equal((await install({maintenanceFor})).status, 202);
+  assert.equal(JSON.parse(readFileSync(request)).maintenanceFor, maintenanceFor);
+  unlinkSync(request);
+  app.store.update(state => {
+    state.service.status = 'waiting';
+    state.manualTakeover = { service: { ...state.service, localControl: true } };
+  });
+  const protectedLocal = await install();
+  assert.equal(protectedLocal.status, 409);
+  assert.match(protectedLocal.body.error, /Local takeover/);
+  app.store.update(state => { state.manualTakeover.service.status = 'complete'; });
+  assert.equal((await install({maintenanceFor})).status, 202);
+  assert.equal(JSON.parse(readFileSync(request)).maintenanceFor, undefined);
+});
+
 test('stage messages are producer-controlled and clear on demand, at a deadline, or on a different item', async t => {
   const { app, send, auth, directory } = await setup(t);
   const show = '/api/stage-message/show';

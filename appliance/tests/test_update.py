@@ -75,12 +75,22 @@ class PanelUpdateTests(unittest.TestCase):
             watcher.install_update(self.id, self.tag)
             run.assert_called_once_with(
                 ['/usr/local/bin/foldback-update', '--repository', 'CLAChurch/foldback-server',
-                 '--install', self.tag], check=True)
+                 '--install', self.tag, '--browser-install'], check=True)
             self.assertEqual(json.loads((self.runtime/'status.json').read_text())['state'], 'installed')
             run.side_effect = subprocess.CalledProcessError(1, 'foldback-update')
             with self.assertRaises(subprocess.CalledProcessError):
                 watcher.install_update(self.id, self.tag)
             self.assertEqual(json.loads((self.runtime/'status.json').read_text())['state'], 'failed')
+
+    def test_worker_passes_gathering_confirmation_and_records_blocked(self):
+        maintenance = '["pco:900:10:20","30"]'
+        with patch.object(watcher, 'RUNTIME', self.runtime), patch.object(watcher, 'installed_version', return_value='0.4.4'), patch.object(watcher.subprocess, 'run') as run:
+            run.side_effect = subprocess.CalledProcessError(3, 'foldback-update')
+            watcher.install_update(self.id, self.tag, maintenance)
+            run.assert_called_once_with(
+                ['/usr/local/bin/foldback-update', '--repository', 'CLAChurch/foldback-server',
+                 '--install', self.tag, '--browser-install', '--maintenance-for', maintenance], check=True)
+            self.assertEqual(json.loads((self.runtime/'status.json').read_text())['state'], 'blocked')
 
 class FakeSystem:
     def __init__(self): self.calls = []; self.fail_health = False; self.fail_prepare = False
@@ -138,6 +148,25 @@ class UpdateTests(unittest.TestCase):
         self.assertFalse(self.updater.journal.exists())
         self.system.fail_health = False; self.install()
         self.assertNotEqual(self.updater.target(), self.original)
+
+    def test_browser_install_rechecks_after_preflight_and_accepts_only_matching_override(self):
+        def starts_during_preflight(*_):
+            self.state.write_text(json.dumps({**self.initial, 'service': {
+                'source': 'pco', 'status': 'live', 'id': 'pco:900:10:20', 'timeId': '30',
+            }}))
+
+        with patch.object(self.system, 'prepare', side_effect=starts_during_preflight):
+            with self.assertRaises(update.GatheringActive):
+                self.updater.install(self.archive, self.manifest, browser_install=True)
+        self.assertNotIn('stop', self.system.calls)
+        self.assertFalse(self.updater.journal.exists())
+        with self.assertRaises(update.GatheringActive):
+            self.updater.install(self.archive, self.manifest, browser_install=True,
+                                 maintenance_for=['pco:900:10:20', '31'])
+        self.assertNotIn('stop', self.system.calls)
+        self.updater.install(self.archive, self.manifest, browser_install=True,
+                             maintenance_for=['pco:900:10:20', '30'])
+        self.assertIn('stop', self.system.calls)
 
     def test_preflight_failure_never_stops_service(self):
         self.system.fail_prepare = True

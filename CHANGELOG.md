@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6 — In-service update protection
+
+- Keep update checks available during a live gathering. Require explicit maintenance confirmation to install from the producer panel during Planning Center Live or local takeover.
+- Recheck service state before the appliance updater stops Foldback.
+
 ## 0.5.5 — ProPresenter cues and PCO Live
 
 - Start the current item’s local timer on its linked ProPresenter slide.
