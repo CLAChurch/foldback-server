@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Current release: v0.6.0 final alpha.** The app update and bootable Debian installer include the beta feature set for campus rehearsal. The remaining work before beta is to run the release through a full gathering on campus hardware.
+**Current prerelease is v0.6.1.** It adds a folder-grouped Planning Center service picker and Secure Boot support for fresh installs. The remaining work before beta is to run the release through a full gathering on campus hardware.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -23,15 +23,15 @@ A self-hosted stage display and password-protected control panel for churches. O
 | ProPresenter playback telemetry | Campus connection worked on an earlier build. Verify the intended file with the v0.6.0 presentation playlist picker. |
 | Grass Valley T2 playback telemetry | AMP integration tested with a simulated device. Campus hardware validation pending. |
 | Direct TV kiosk and ProPresenter routing | Campus direct-monitor output worked. ProPresenter webview routing still needs validation. |
-| Debian 13 amd64 offline USB install, BIOS and UEFI | USB ISO installation confirmed on the campus appliance. v0.6.0 boot and install verified in BIOS and UEFI VMs. |
+| Debian 13 amd64 offline USB install, BIOS and UEFI | USB ISO installation confirmed on the campus appliance. The v0.6.1 USB and installed disk booted in BIOS, UEFI and Secure Boot VMs. |
 | Ethernet and local Wi-Fi configuration | Included; chipset compatibility must be tested |
-| Browser updates, private backups and rollback | v0.5.0 → v0.6.0 upgrade and rollback verified in a VM. Campus appliance verification is pending. |
+| Browser updates, private backups and rollback | Browser update and rollback verified from v0.5.0 to v0.6.0. The v0.6.1 app package and rollback were tested offline in a VM. Campus verification is pending. |
 
 The server works independently of the Mac or Windows machine running ProPresenter. Rendering `/display` inside an actual ProPresenter stage output still needs testing on both platforms.
 
 ## Releases
 
-The v0.6.0 final alpha includes a bootable Debian 13 amd64 ISO for a fresh installation and a versioned app update for existing appliances. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.0 release assets](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.0) · [Update and bootstrap instructions](docs/UPDATES.md)
+The v0.6.1 prerelease includes a bootable Debian 13 amd64 ISO for a fresh installation and a versioned app update for existing appliances. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.1 release assets](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.1) · [Update and bootstrap instructions](docs/UPDATES.md)
 
 The tag workflow stages the application update in a GitHub draft. Maintainers build and validate the ISO from the same tag and attach it with matching sources, checksums and notices before publishing.
 
@@ -81,7 +81,7 @@ On an appliance with the updater installed:
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check
-sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.0
+sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.1
 sudo foldback-update --rollback
 ```
 
