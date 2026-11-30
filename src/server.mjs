@@ -146,7 +146,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const files = new Map([
     ['/', ['public/index.html', 'text/html']], ['/admin', ['public/index.html', 'text/html']],
     ['/display', ['public/display.html', 'text/html']],
-    ...['app.mjs', 'pco.mjs', 'propresenter.mjs', 'service-picker.mjs', 'stage.mjs', 'display.mjs', 'styles.css', 'display.css'].map(name => [`/${name}`, [`public/${name}`, name.endsWith('.css') ? 'text/css' : 'text/javascript']]),
+    ...['app.mjs', 'pco.mjs', 'propresenter.mjs', 'service-picker.mjs', 'rehearsal.mjs', 'stage.mjs', 'display.mjs', 'styles.css', 'display.css'].map(name => [`/${name}`, [`public/${name}`, name.endsWith('.css') ? 'text/css' : 'text/javascript']]),
     ['/lib/model.mjs', ['src/model.mjs', 'text/javascript']],
     ['/fonts/AtkinsonHyperlegibleNext.ttf', ['public/fonts/AtkinsonHyperlegibleNext.ttf', 'font/ttf']],
   ]);

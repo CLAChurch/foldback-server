@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7 — Rehearsal preview
+
+- Give producers a separate rehearsal tab for stepping through a copy of the selected order, reviewing video and slide links, and testing stage messages and text overflow.
+
 ## 0.5.6 — In-service update protection
 
 - Keep update checks available during a live gathering. Require explicit maintenance confirmation to install from the producer panel during Planning Center Live or local takeover.

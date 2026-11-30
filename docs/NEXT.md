@@ -1,6 +1,6 @@
 # Foldback Server roadmap
 
-v0.5.0 is the current published development preview. It includes stage messages, Planning Center pre-service items, the ProPresenter playlist picker, Grass Valley T2 timing, and browser updates. Source milestones v0.5.1 through v0.5.6 add preflight, local takeover, timing diagnostics, slide links, opt-in slide advancement, and in-service update protection. Push incremental changes to GitHub as development progresses. The next packaged release target is **v0.6.0**, the last alpha with the beta features integrated. The first beta targets reliable operation through a full gathering on campus hardware.
+v0.5.0 is the current published development preview. It includes stage messages, Planning Center pre-service items, the ProPresenter playlist picker, Grass Valley T2 timing, and browser updates. Source milestones v0.5.1 through v0.5.7 add preflight, local takeover, timing diagnostics, slide links, opt-in slide advancement, in-service update protection, and rehearsal preview. Push incremental changes to GitHub as development progresses. The next packaged release target is **v0.6.0**, the last alpha with the beta features integrated. The first beta targets reliable operation through a full gathering on campus hardware.
 
 ## First beta priorities
 
@@ -10,10 +10,10 @@ v0.5.0 is the current published development preview. It includes stage messages,
 4. **Planning Center Live and slide-triggered timing (links in v0.5.4, timing and advance in v0.5.5).** Use the Planning Center Live start by default. For an item that needs a precise start, let the producer link a specific ProPresenter slide and use its first activation during that item as the local timer start. Planning Center Live still selects the current item. Ignore slides outside the current item, keep the original start through repeated slide updates, and use the running-order estimate when the slide signal is unavailable. Keep linked video playback timing available independently.
    - **Opt-in PCO Live advance from ProPresenter.** For a service run without a dedicated producer, allow the operator to arm slide-driven advancement for the selected gathering. With verified Live control permission and fresh PCO state, send one Next Item action when a newly activated slide matches the exact next PCO item for that gathering. Confirm the result through PCO Live. A duplicate, replayed, or out-of-order cue must not advance the order. Reconcile manual advances, stale state, and uncertain command results before accepting another cue. Pilot this mode on a test gathering. [Planning Center Live API](https://api.planningcenteronline.com/docs/apps/services/versions/2018-11-01/vertices/live)
 5. **In-service update protection (implemented in v0.5.6).** Keep update checks available and require a gathering-specific maintenance override for browser installation during PCO Live or local takeover. Recheck the gathering before restarting Foldback.
+6. **Rehearsal preview (implemented in v0.5.7).** Step through a copy of the selected running order in a producer tab, review saved clip and slide links, and test stage messages and text overflow in the isolated stage preview.
 
 ## Follow-up priorities
 
-- **Rehearsal preview.** Step through a selected plan and check clip links, stage messages, and text overflow in an isolated preview.
 - **Schedule recovery adjustments.** Evaluate whether producers need to adjust an upcoming item after trying the projected-variance cue in the pilot. Keep any adjustment producer-controlled. Defer automatic redistribution across the remaining items.
 
 Planning Center Live remains the source of truth for the current item. PCO writes in the slide advance feature are limited to explicit, opt-in service advancement. Remote macros, chat, gear tracking, and streaming dashboards stay outside the beta scope.

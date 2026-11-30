@@ -1,4 +1,5 @@
 import { createStage } from '/stage.mjs';
+import { createRehearsal } from '/rehearsal.mjs';
 import { durationText, localTime, overrideKey, pcoFresh, updateProtection, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from '/lib/model.mjs';
 import { renderPlanningCenter } from '/pco.mjs';
 import { createServicePicker } from '/service-picker.mjs';
@@ -6,6 +7,7 @@ import { createProPresenterPicker } from '/propresenter.mjs';
 const app = document.querySelector('#app');
 let data;
 let stage;
+let rehearsal;
 let events;
 let picker;
 let navigation;
@@ -50,6 +52,7 @@ function renderLogin(configured) {
 function renderAdmin() {
   app.innerHTML = `<div class="admin-shell"><aside class="sidebar"><a class="brand" href="/admin"><span class="brand-icon">F</span> FOLDBACK</a><div class="campus-chip"><span class="eyebrow">YOUR CAMPUS</span><strong id="campus-name"></strong></div><nav aria-label="Control panel">
       <a href="#service">Service preview</a>
+      <a href="#rehearsal">Rehearsal</a>
       <a href="#campus-settings">Campus setup</a>
       <a href="#connections">Connections</a>
       <a href="#updates">Updates</a>
@@ -99,6 +102,7 @@ function renderAdmin() {
         <form method="dialog"><button type="submit">Keep local control</button></form>
       </div>
     </dialog><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section></section>
+    <section id="rehearsal" data-page hidden></section>
     <section class="panel admin-settings-page" id="campus-settings" data-page hidden><form id="settings-form"><label>Campus name<input name="campus" required maxlength="60"></label><label>Foldback output<select name="output"><option value="direct">Direct HDMI or DisplayPort</option><option value="propresenter">ProPresenter routing</option></select></label><p class="hint">On the installed appliance, the TV starts automatically in direct mode. ProPresenter mode stops the local renderer and keeps the display URL available.</p><label>Resolve item person from<select name="personMode"><option value="scheduled-fallback">Scheduled person, then item note</option><option value="scheduled">Scheduled person only</option><option value="note">Item note only</option></select></label><label>Person item-note field<input name="personNote" maxlength="80" placeholder="Person"></label><label>Preferred network<select name="networkPreference"><option value="ethernet">Wired Ethernet</option><option value="wifi">Wi-Fi</option></select></label><p class="hint">On the installed server, use the local console and sudo nmtui to connect Ethernet or Wi-Fi. The preference here is saved for campus setup.</p><div class="timezone-field"><span>Campus clock</span><strong>BC Pacific · UTC−7 year-round</strong></div><button class="primary" type="submit">Save campus settings</button></form></section>
     <section class="panel admin-settings-page" id="connections" data-page hidden><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div id="propresenter-setup"></div><div id="t2-setup"></div><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel admin-settings-page" id="access" data-page hidden><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section>
     <footer>Campus Foldback <span>Planning Center Live sync</span></footer></main></div>`;
@@ -232,6 +236,7 @@ function renderAdmin() {
     }
   });
   stage = createStage(document.querySelector('#preview'), { preview: true });
+  rehearsal = createRehearsal(document.querySelector('#rehearsal'), () => data);
   document.querySelector('.preview-note').insertAdjacentHTML('afterend', `
     <section class="panel stage-message-panel">
       <h2>Stage message</h2>
@@ -662,6 +667,7 @@ function updatePreflight(view) {
 
 function updateService() {
   picker?.update(data);
+  rehearsal?.update(data);
   document.querySelector('#campus-name').textContent = data.settings.campus;
   document.querySelector('#service-title').textContent = data.service?.title || 'No service selected';
   document.querySelector('#service-end').textContent = data.service ? `Scheduled finish ${localTime(Date.parse(data.service.scheduledEnd), data.settings.timezone)}` : 'Choose a Planning Center service, or try the sample below.';
@@ -698,7 +704,8 @@ function updateService() {
 
 async function boot() {
   navigation?.abort(); navigation = null;
-  events?.close(); events = null; picker?.destroy(); picker = null; stage?.destroy(); stage = null; refreshSignature = '';
+  events?.close(); events = null; picker?.destroy(); picker = null; stage?.destroy(); stage = null;
+  rehearsal?.destroy(); rehearsal = null; refreshSignature = '';
   const status = await api('/api/auth/status');
   if (!status.configured || !status.loggedIn) return renderLogin(status.configured);
   data = await api('/api/admin'); renderAdmin();

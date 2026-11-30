@@ -50,6 +50,7 @@ export function createStage(element, { preview = false } = {}) {
     const notice = q('.stage-notice');
     const notices = [];
     if (view.service?.source === 'sample') notices.push('SAMPLE SERVICE');
+    if (view.service?.source === 'rehearsal') notices.push('REHEARSAL PREVIEW');
     if (view.service?.localControl) notices.push('LOCAL CONTROL');
     if (transportLost) notices.push('SERVER CONNECTION LOST · TIMING CONTINUES');
     else if (view.service?.source === 'pco' && !view.service.localControl && !pcoFresh(view.service, now)) notices.push(countdown ? 'PCO DATA STALE · LAST KNOWN SCHEDULE' : 'PCO DATA STALE · LAST KNOWN ITEM');

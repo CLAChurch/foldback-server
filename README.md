@@ -135,6 +135,10 @@ While waiting for the selected gathering, the stage display and preview count do
 
 When PCO Live is unavailable, open **Local takeover** in Service preview and take control of the cached order. Use **Previous item** or **Next item** from the producer panel. When Planning Center reconnects, preview the current PCO item and timer before returning to Live. **Timer diagnostics** identifies the timer source, shows playback fallback reasons, and reports projected finish variance.
 
+## Rehearse the running order
+
+Open **Rehearsal** in the producer menu. Choose **Load selected gathering** to copy the currently selected order, or **Try sample** to practice without a PCO plan. Step through the cues, review saved video and slide links, and test stage messages and text overflow. Video timers use planned durations in rehearsal. Rehearsal state belongs to the current browser tab and clears when it is reloaded.
+
 ## Link ProPresenter slides
 
 Put the intended slide on ProPresenter's presentation layer, then select **Link active slide** on the corresponding running-order item. A subsequent activation of that slide during its PCO item starts Foldback's local timer. Planning Center continues to supply the active item and the default start before a linked slide is observed.
