@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2 — Staged application updates
+
+- Offer the next required intermediate release in the producer panel when a future app update declares a prerequisite.
+- Enforce prerequisite versions before installing from GitHub or offline. Each step has its own health check and rollback point.
+- Keep this update compatible with the v0.4.4 updater for a direct upgrade.
+
 ## 0.6.1 — Secure Boot and Planning Center folders
 
 - Group the producer’s Planning Center service-type picker by the folder hierarchy from Services.

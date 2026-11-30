@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -208,6 +209,47 @@ class UpdateTests(unittest.TestCase):
         self.manifest['stateSchema'] = {'min':2,'max':2}
         with self.assertRaisesRegex(update.UpdateError, 'schema'): self.install()
         self.assertNotIn('stop', self.system.calls)
+
+    def test_required_bridge_is_installed_and_health_checked_before_the_dependent_package(self):
+        source = Path(self.temp.name)/'source'
+        shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns('.git', 'artifacts', '__pycache__'))
+        package_path = source/'package.json'
+        package = update.read_json(package_path)
+        target = package['version']
+        bridge = '0.4.0'
+        package['foldback']['minimumInstalledVersion'] = bridge
+        package_path.write_text(json.dumps(package))
+        dependent = Path(self.temp.name)/'dependent'
+        manifest = builder.build(source, dependent)
+        self.assertEqual(manifest['format'], 2)
+        self.assertTrue((dependent/'update-v2.json').is_file())
+        self.assertFalse((dependent/'update.json').exists())
+        with self.assertRaisesRegex(update.UpdateError, r'Install v0\.4\.0 first'):
+            self.updater.install(dependent/manifest['archive'], manifest)
+        self.assertEqual(self.system.calls, [])
+        self.assertEqual(self.updater.target(), self.original)
+
+        del package['foldback']['minimumInstalledVersion']
+        package['version'] = bridge
+        package_path.write_text(json.dumps(package))
+        intermediate = Path(self.temp.name)/'bridge'
+        bridge_manifest = builder.build(source, intermediate)
+        self.assertTrue((intermediate/'update.json').is_file())
+        self.updater.install(intermediate/bridge_manifest['archive'], bridge_manifest)
+        self.updater.install(dependent/manifest['archive'], manifest)
+        self.assertEqual([call for call in self.system.calls if isinstance(call, tuple)],
+                         [('health', bridge), ('health', target)])
+        self.updater.rollback()
+        self.assertEqual(update.read_json(self.updater.target()/'package.json')['version'], bridge)
+        self.assertEqual(update.read_json(self.state), self.initial)
+
+    def test_prerequisite_metadata_cannot_use_the_legacy_format_or_reference_itself(self):
+        manifest = {**self.manifest, 'minimumInstalledVersion': '0.4.0'}
+        with self.assertRaisesRegex(update.UpdateError, 'format 2'):
+            update.validate_manifest(manifest)
+        manifest.update(format=2, minimumInstalledVersion=manifest['version'])
+        with self.assertRaisesRegex(update.UpdateError, 'Invalid prerequisite'):
+            update.validate_manifest(manifest)
 
     def test_unsafe_archive_entries_rejected_before_stop(self):
         for name, symbolic in [('app/../../escape',False),('rootfs/etc/shadow',False),('app/src/link',True),('app/src/../bad',False)]:

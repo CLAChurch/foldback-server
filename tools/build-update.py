@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Build a small versioned appliance update; never includes runtime campus data."""
 import argparse
-import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -18,7 +17,13 @@ def build(source, output, commit='working-tree'):
     source, output = Path(source), Path(output)
     package = json.loads((source/'package.json').read_text()); version = package['version']
     if not module.VERSION.fullmatch(version) or version.startswith('v'): raise ValueError('Invalid application version')
+    config = package.get('foldback', {})
+    minimum = config.get('minimumInstalledVersion')
+    manifest_format = 2 if 'minimumInstalledVersion' in config else 1
+    manifest_name = module.MANIFEST_NAMES[manifest_format]
     output.mkdir(parents=True, exist_ok=True)
+    if any((output/name).exists() for name in module.MANIFEST_NAMES.values() if name != manifest_name):
+        raise ValueError('Use a clean output directory when switching update manifest formats.')
     name = f'foldback-server-{version}-update.tar.gz'; archive = output/name
     def clean(entry):
         if '__pycache__' in Path(entry.name).parts or entry.name.endswith('.pyc'): return None
@@ -31,14 +36,17 @@ def build(source, output, commit='working-tree'):
             if (source/part).exists(): bundle.add(source/part, arcname='app/'+part, filter=clean)
         for part in sorted(module.ROOT_FILES):
             if (source/'appliance/rootfs'/part).exists(): bundle.add(source/'appliance/rootfs'/part, arcname='rootfs/'+part, filter=clean)
-    schema = package.get('foldback',{}).get('stateSchema',{'min':1,'max':1})
-    manifest = {'format':1,'application':'foldback-server','version':version,'archive':name,
-        'sha256':module.digest(archive),'minimumNode':'20.19.0','applianceApi':1,'stateSchema':schema,'commit':commit}
+    schema = config.get('stateSchema', {'min':1,'max':1})
+    manifest = {'format':manifest_format,'application':'foldback-server','version':version,'archive':name,
+        'sha256':module.digest(archive),'minimumNode':config.get('minimumNode', '20.19.0'),
+        'applianceApi':config.get('applianceApi', 1),'stateSchema':schema,'commit':commit}
+    if manifest_format == 2:
+        manifest['minimumInstalledVersion'] = minimum
     module.validate_manifest(manifest)
-    (output/'update.json').write_text(json.dumps(manifest,indent=2)+'\n')
+    (output/manifest_name).write_text(json.dumps(manifest,indent=2)+'\n')
     (output/'foldback-update').write_bytes((source/'appliance/rootfs/usr/local/bin/foldback-update').read_bytes())
     (output/'foldback-update').chmod(0o755)
-    files=[name,'update.json','foldback-update']
+    files=[name,manifest_name,'foldback-update']
     for document in ('CORPORATE-HANDOFF.md', 'PCO-LIVE.md'):
         if (source/'docs'/document).is_file():
             (output/document).write_bytes((source/'docs'/document).read_bytes())

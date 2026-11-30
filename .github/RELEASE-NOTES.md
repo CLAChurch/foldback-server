@@ -1,8 +1,8 @@
-## Foldback Server v0.6.1 — Secure Boot and Planning Center folders
+## Foldback Server v0.6.2 — Staged application updates
 
-- The producer’s **Choose a service to follow** picker groups service types by their Planning Center folder path. Choose the service type, then the plan and gathering time.
-- The Debian 13 amd64 installer uses Debian’s signed boot chain for the USB and new disk installations. Legacy BIOS boot remains available. Secure Boot requires firmware that trusts the Microsoft third-party UEFI CA used by Debian’s shim.
+- When a future update requires an intermediate release, the producer panel offers the next required step. Each installation completes its health check before the next step is offered.
+- The appliance updater enforces prerequisite versions for GitHub and offline packages. This release can be installed directly from v0.4.4.
 
-Existing appliances can install the service-picker update from **Updates → Check for updates → Install update** outside service time. The app update leaves the existing EFI bootloader in place.
+On an existing appliance, open **Updates → Check for updates → Install update** outside service time. A direct v0.4.4 upgrade and rollback were tested in a disposable appliance VM.
 
-For a fresh installation, download the ISO and verify it with **ISO-SHA256SUMS**. The release includes the matching source and build archives.
+For a fresh installation, download the Debian 13 amd64 ISO and verify it with **ISO-SHA256SUMS**. The ISO retains BIOS, UEFI and Secure Boot support. The matching source and build archives are included.

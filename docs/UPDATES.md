@@ -38,6 +38,8 @@ sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.0
 
 `--check` uses GitHub's latest stable release. If only prereleases exist, GitHub may return HTTP 404. Choose an explicit published tag for a development prerelease. Once a stable release exists, `--install latest` selects it. Read its release notes before running that command.
 
+When a release requires an intermediate app update, the producer panel offers the next required release. After it installs and Foldback restarts, sign in and check again. Each update gets its own health check and rollback point. If you use the console or an offline package, the updater reports which release to install first. Offline staged packages use `--manifest ./update-v2.json`. Debian and Node prerequisites are handled separately through Debian maintenance.
+
 The updater downloads the manifest and archive over HTTPS, validates SHA256 and archive paths, checks Node.js and data-schema compatibility, and runs syntax checks/application tests as `foldback`, not root. It stops writers before taking a private backup, installs only the application and an allowlist of appliance helpers/units, then checks the running version through `/api/health`. A failed health check restores the old application, helper files and pre-update data. The updater does not modify `/etc/foldback/server.env`, TLS keys, network connections, passwords or Planning Center credentials.
 
 Sessions live in memory, so producers sign in again after a restart. Saved settings and original sample live-start timestamps survive. PCO Live polling resumes the persisted service-time selection and reads the original item start again after restart.
@@ -124,5 +126,11 @@ Review package changes and reboot when required. The image disables automatic pa
    ```
 
 6. Test an offline update on the Debian appliance, state retention, startup-failure restoration, and rollback. Test physical campus hardware and integrations before promoting to stable.
+
+### Releases that require an intermediate app update
+
+First publish the intermediate release with the dependency-aware updater in an ordinary format 1 package. In a later release that depends on it, set `foldback.minimumInstalledVersion` in `package.json` to the intermediate release’s numeric version, such as `"0.7.0"`. The builder emits `update-v2.json` for the dependent release. Publish only that manifest for the dependent update so older panels continue to offer the intermediate release. Keep the minimum version on subsequent releases for as long as they depend on the same intermediate step.
+
+Keep the required releases and their update assets available. Test that the panel recommends the intermediate release on an older appliance, that a direct install is refused, and that the dependent update becomes available after the intermediate restart. If the release raises the Node.js minimum, set `foldback.minimumNode` to the full version required. Arrange any Debian or Node package changes before installing the app update.
 
 Each GitHub release asset must be smaller than 2 GiB. The preparation tool splits the Debian source archive and includes all parts, `ISO-SHA256SUMS` and `SOURCE-PARTS.txt`. Rejoin and verify before using the source archive. Never commit ISO files, VM disks, generated campus state or private backups to Git.

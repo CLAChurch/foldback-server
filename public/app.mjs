@@ -220,12 +220,14 @@ function renderAdmin() {
     updateStatusText.textContent = 'Checking GitHub…';
     updateDetails.hidden = true;
     try {
-      const { update, available, job } = await api('/api/updates/check', {});
+      const { update, available, job, blockingRelease, targetTag } = await api('/api/updates/check', {});
       installState = { available, job };
       installError = '';
       selectedUpdate = update;
       showInstallState();
-      updateStatusText.textContent = update
+      if (blockingRelease) updateStatusText.textContent = `${targetTag} requires ${blockingRelease}, whose update package is unavailable.`;
+      else if (update?.targetTag) updateStatusText.textContent = `Install ${update.tag} first. When Foldback restarts, check again to continue toward ${update.targetTag}.`;
+      else updateStatusText.textContent = update
         ? `${update.tag} ${update.prerelease ? 'pre-release' : 'update'} is available.`
         : 'You’re running the latest published version.';
       if (!update) return;

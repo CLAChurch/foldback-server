@@ -3,11 +3,21 @@ import { closeSync, constants, existsSync, fstatSync, linkSync, openSync, readSy
 import { join } from 'node:path';
 
 const repository = 'CLAChurch/foldback-server';
-const releases = `https://api.github.com/repos/${repository}/releases?per_page=30`;
+const releases = `https://api.github.com/repos/${repository}/releases`;
 const parts = version => /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/.exec(version)?.slice(1).map(Number);
 
 function compare(a, b) {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+}
+
+function updateRelease(release) {
+  const tag = release?.tag_name;
+  if (release?.draft !== false || typeof tag !== 'string' || !tag.startsWith('v') || !parts(tag)) return null;
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const manifests = assets.filter(asset => ['update.json', 'update-v2.json'].includes(asset?.name));
+  if (manifests.length !== 1 || manifests[0].state !== 'uploaded' ||
+      !assets.some(asset => asset?.name === `foldback-server-${tag.slice(1)}-update.tar.gz` && asset.state === 'uploaded')) return null;
+  return { tag, version: parts(tag), prerelease: release.prerelease === true, staged: manifests[0].name === 'update-v2.json' };
 }
 
 function readJob(path) {
@@ -68,33 +78,58 @@ export function createUpdateCheck(installedVersion, fetchImpl = fetch) {
   const installed = parts(installedVersion);
 
   async function check() {
-    const response = await fetchImpl(releases, {
+    const options = {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Foldback-Server' },
       redirect: 'error',
       signal: AbortSignal.timeout(8000),
-    });
+    };
+    const response = await fetchImpl(releases + '?per_page=30', options);
     if (!response.ok) throw new Error('GitHub release lookup failed');
     const results = await response.json();
     if (!Array.isArray(results)) throw new Error('Invalid GitHub release response');
 
-    let latest = installed;
+    const candidates = results.map(updateRelease)
+      .filter(release => release && compare(release.version, installed) > 0)
+      .sort((a, b) => compare(b.version, a.version));
+    let next = candidates[0];
+    const targetTag = next?.tag;
     let update = null;
-    for (const release of results) {
-      const tag = release?.tag_name;
-      const version = typeof tag === 'string' && tag.startsWith('v') && parts(tag);
-      if (!version || release.draft !== false || compare(version, latest) <= 0) continue;
-      const assets = Array.isArray(release.assets) ? release.assets : [];
-      const hasAsset = name => assets.some(asset => asset?.name === name && asset.state === 'uploaded');
-      if (!hasAsset('update.json') || !hasAsset(`foldback-server-${tag.slice(1)}-update.tar.gz`)) continue;
-      latest = version;
+    let blockingRelease;
+    while (next?.staged) {
+      const manifestUrl = `https://github.com/${repository}/releases/download/${next.tag}/update-v2.json`;
+      const manifestResponse = await fetchImpl(manifestUrl, { ...options, redirect: 'follow' });
+      if (!manifestResponse.ok) throw new Error('Could not read the update prerequisites');
+      const manifest = await manifestResponse.json();
+      const minimumTag = `v${manifest?.minimumInstalledVersion}`;
+      const minimum = parts(minimumTag);
+      if (manifest?.format !== 2 || manifest.application !== 'foldback-server' ||
+          manifest.version !== next.tag.slice(1) || typeof manifest.minimumInstalledVersion !== 'string' ||
+          !minimum || compare(minimum, next.version) >= 0) {
+        throw new Error('Invalid update prerequisite manifest');
+      }
+      if (compare(installed, minimum) >= 0) break;
+      next = candidates.find(release => release.tag === minimumTag);
+      if (!next) {
+        const prerequisite = await fetchImpl(`${releases}/tags/${minimumTag}`, options);
+        if (!prerequisite.ok && prerequisite.status !== 404) throw new Error('Could not check the prerequisite release');
+        if (prerequisite.ok) next = updateRelease(await prerequisite.json());
+      }
+      if (next?.tag !== minimumTag) {
+        blockingRelease = minimumTag;
+        next = null;
+      }
+    }
+    if (next) {
+      const { tag, prerelease } = next;
       update = {
         tag,
-        prerelease: release.prerelease === true,
+        prerelease,
         url: `https://github.com/${repository}/releases/tag/${tag}`,
         command: `sudo foldback-update --repository ${repository} --install ${tag}`,
+        ...(tag !== targetTag ? { targetTag } : {}),
       };
     }
-    cached = { installedVersion, update };
+    cached = { installedVersion, update, ...(blockingRelease ? { blockingRelease, targetTag } : {}) };
     expiresAt = Date.now() + 60000;
     return cached;
   }

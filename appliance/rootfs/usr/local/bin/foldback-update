@@ -32,6 +32,8 @@ ROOT_FILES = frozenset([
 ])
 DROPIN = 'etc/systemd/system/foldback.service.d/10-release.conf'
 VERSION = re.compile(r'^v?(\d+)\.(\d+)\.(\d+)(?:-[A-Za-z0-9][A-Za-z0-9.-]*)?$')
+NUMERIC_VERSION = re.compile(r'^(\d{1,9})\.(\d{1,9})\.(\d{1,9})$')
+MANIFEST_NAMES = {1: 'update.json', 2: 'update-v2.json'}
 REPOSITORY = re.compile(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$')
 
 class UpdateError(Exception): pass
@@ -86,21 +88,32 @@ def sync_tree(directory):
         try: os.fsync(fd)
         finally: os.close(fd)
 
+def version_parts(value):
+    match = NUMERIC_VERSION.fullmatch(value) if isinstance(value, str) else None
+    return tuple(map(int, match.groups())) if match else None
+
 def validate_manifest(value):
-    if not isinstance(value, dict) or value.get('format') != 1 or value.get('application') != 'foldback-server':
+    if not isinstance(value, dict) or type(value.get('format')) is not int or value['format'] not in MANIFEST_NAMES or value.get('application') != 'foldback-server':
         raise UpdateError('Unsupported update manifest.')
     version = value.get('version', '')
-    if not VERSION.fullmatch(version) or version.startswith('v'):
+    if not isinstance(version, str) or not VERSION.fullmatch(version) or version.startswith('v'):
         raise UpdateError('Invalid release version.')
     if value.get('archive') != f'foldback-server-{version}-update.tar.gz':
         raise UpdateError('Unexpected update archive name.')
-    if not re.fullmatch(r'[a-f0-9]{64}', value.get('sha256', '')):
+    if not isinstance(value.get('sha256'), str) or not re.fullmatch(r'[a-f0-9]{64}', value['sha256']):
         raise UpdateError('Invalid release checksum.')
     schema = value.get('stateSchema', {})
-    if not isinstance(schema.get('min'), int) or not isinstance(schema.get('max'), int) or not 1 <= schema['min'] <= schema['max']:
+    if not isinstance(schema, dict) or not isinstance(schema.get('min'), int) or not isinstance(schema.get('max'), int) or not 1 <= schema['min'] <= schema['max']:
         raise UpdateError('Invalid supported data schema.')
-    if value.get('applianceApi') != 1 or not re.fullmatch(r'\d+\.\d+\.\d+', value.get('minimumNode', '')):
+    if value.get('applianceApi') != 1 or version_parts(value.get('minimumNode')) is None:
         raise UpdateError('This update needs a newer appliance image.')
+    if value['format'] == 2:
+        minimum = version_parts(value.get('minimumInstalledVersion'))
+        target = version_parts(version)
+        if minimum is None or target is None or minimum >= target:
+            raise UpdateError('Invalid prerequisite release in update manifest.')
+    elif 'minimumInstalledVersion' in value:
+        raise UpdateError('Prerequisite releases require a format 2 update manifest.')
     return value
 
 def schema_supported(schema, value):
@@ -137,8 +150,11 @@ def extract_archive(archive, directory, manifest):
     app = Path(directory) / 'app'
     for required in ('src/server.mjs', 'package.json', 'LICENSE', 'NOTICE', 'public/display.html'):
         if not (app / required).is_file(): raise UpdateError('Update is missing required application files.')
-    if read_json(app / 'package.json').get('version') != manifest['version']:
+    package = read_json(app / 'package.json')
+    if package.get('version') != manifest['version']:
         raise UpdateError('Application version does not match its release manifest.')
+    if package.get('foldback', {}).get('minimumInstalledVersion') != manifest.get('minimumInstalledVersion'):
+        raise UpdateError('Application prerequisite does not match its release manifest.')
     return app
 
 class StripCredentialRedirect(urllib.request.HTTPRedirectHandler):
@@ -186,8 +202,15 @@ class GitHub:
         if result.get('draft') or not VERSION.fullmatch(result.get('tag_name', '')):
             raise UpdateError('GitHub did not return an installable published release.')
         assets = {asset['name']: asset for asset in result.get('assets', [])}
-        if 'update.json' not in assets: raise UpdateError('This release has no app-update package. It may be an ISO-only release.')
-        manifest = validate_manifest(json.loads(self.download(assets['update.json']['url'], 65536, asset=True)))
+        names = [name for name in MANIFEST_NAMES.values() if name in assets]
+        if not names:
+            raise UpdateError('This release has no app-update package. It may be an ISO-only release.')
+        if len(names) != 1:
+            raise UpdateError('This release must have exactly one app-update manifest.')
+        name = names[0]
+        manifest = validate_manifest(json.loads(self.download(assets[name]['url'], 65536, asset=True)))
+        if name != MANIFEST_NAMES[manifest['format']]:
+            raise UpdateError('Update manifest format and asset name do not match.')
         if result['tag_name'] != 'v' + manifest['version']:
             raise UpdateError('Release tag and update manifest do not match.')
         if manifest['archive'] not in assets: raise UpdateError('The release archive is missing.')
@@ -299,17 +322,27 @@ class Updater:
         self.history.unlink()
         self.journal.unlink()
 
-    def install(self, archive, manifest, repository=None, *, browser_install=False, maintenance_for=None):
-        manifest = validate_manifest(manifest)
+    def preflight(self, manifest, *, browser_install=False, maintenance_for=None):
         if self.journal.exists(): raise UpdateError('An interrupted update exists. Run --recover first.')
         old = self.target()
-        if read_json(old/'package.json')['version'] == manifest['version']:
+        installed = read_json(old/'package.json')['version']
+        if installed == manifest['version']:
             raise UpdateError('That application version is already installed.')
+        minimum = manifest.get('minimumInstalledVersion')
+        if minimum:
+            current = version_parts(installed)
+            if current is None or current < version_parts(minimum):
+                raise UpdateError(f'Install v{minimum} first, then check for updates again before installing v{manifest["version"]}.')
         state = read_json(self.data/'state.json')
         if browser_install:
             check_browser_install(state, maintenance_for)
         if not schema_supported(manifest['stateSchema'], state.get('version')):
             raise UpdateError('This release cannot read the current campus data schema.')
+        return old
+
+    def install(self, archive, manifest, repository=None, *, browser_install=False, maintenance_for=None):
+        manifest = validate_manifest(manifest)
+        old = self.preflight(manifest, browser_install=browser_install, maintenance_for=maintenance_for)
         if self.data.is_mount() or self.data.stat().st_dev != self.private.stat().st_dev:
             raise UpdateError('Persistent data must use the appliance filesystem layout; a separate data mount needs a migration first.')
         with tempfile.TemporaryDirectory(prefix='.stage-', dir=self.releases) as temporary:
@@ -404,7 +437,11 @@ def main():
     client = GitHub(repository, token)
     manifest, asset = client.release(args.install or 'latest')
     print('Repository:', repository, '\nRelease:', manifest['version'])
-    if args.check: return
+    if args.check:
+        if minimum := manifest.get('minimumInstalledVersion'):
+            print('Requires installed Foldback v' + minimum + ' or newer.')
+        return
+    updater.preflight(manifest, browser_install=args.browser_install, maintenance_for=args.maintenance_for)
     with tempfile.TemporaryDirectory(prefix='foldback-download-') as temporary:
         archive = Path(temporary)/manifest['archive']
         client.download(asset, MAX_ARCHIVE, archive, asset=True)

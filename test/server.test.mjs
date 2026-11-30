@@ -147,6 +147,53 @@ test('panel installation queues only the available GitHub update and exposes pro
   assert.equal((await send('/api/updates/status', undefined, cookie)).body.job.state, 'installed');
 });
 
+test('update discovery follows two prerequisite releases and queues only the earliest missing step', async t => {
+  const runtime = mkdtempSync(join(tmpdir(), 'foldback-update-prerequisites-'));
+  t.after(() => rmSync(runtime, { recursive: true, force: true }));
+  const [major, minor, patch] = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version.split('.').map(Number);
+  const [bridge, migration, target] = [1, 2, 3].map(increment => `${major}.${minor}.${patch + increment}`);
+  const release = (version, staged) => ({
+    tag_name: 'v' + version, draft: false, prerelease: true,
+    assets: [staged ? 'update-v2.json' : 'update.json', `foldback-server-${version}-update.tar.gz`]
+      .map(name => ({ name, state: 'uploaded' })),
+  });
+  const { send, auth, directory } = await setup(t, { updateRuntimeDir: runtime, updateFetch: async (url, options) => {
+    if (url.endsWith('?per_page=30')) return Response.json([release(migration, true), release(target, true)]);
+    if (url.endsWith(`/tags/v${bridge}`)) return Response.json(release(bridge, false));
+    assert.equal(options.redirect, 'follow');
+    assert.equal(options.headers.Authorization, undefined);
+    const version = url.endsWith(`/v${target}/update-v2.json`) ? target : migration;
+    assert.equal(url, `https://github.com/CLAChurch/foldback-server/releases/download/v${version}/update-v2.json`);
+    return Response.json({ format: 2, application: 'foldback-server', version,
+      minimumInstalledVersion: version === target ? migration : bridge });
+  } });
+  const cookie = await auth();
+  const check = await send('/api/updates/check', {}, cookie);
+  assert.equal(check.status, 200);
+  assert.equal(check.body.update.tag, 'v' + bridge);
+  assert.equal(check.body.update.targetTag, 'v' + target);
+  assert.equal((await send('/api/updates/install', { tag: 'v' + target }, cookie)).status, 409);
+  assert.equal((await send('/api/updates/install', { tag: 'v' + bridge }, cookie)).status, 202);
+  assert.equal(JSON.parse(readFileSync(join(directory, 'web-update-request.json'), 'utf8')).tag, 'v' + bridge);
+});
+
+test('update discovery reports a missing prerequisite without offering the dependent package', async t => {
+  const { send, auth } = await setup(t, { updateFetch: async url => {
+    if (url.endsWith('?per_page=30')) return Response.json([{
+      tag_name: 'v2.1.0', draft: false,
+      assets: ['update-v2.json', 'foldback-server-2.1.0-update.tar.gz'].map(name => ({ name, state: 'uploaded' })),
+    }]);
+    if (url.endsWith('/tags/v2.0.0')) return new Response(null, { status: 404 });
+    return Response.json({ format: 2, application: 'foldback-server', version: '2.1.0', minimumInstalledVersion: '2.0.0' });
+  } });
+  const cookie = await auth();
+  const check = await send('/api/updates/check', {}, cookie);
+  assert.equal(check.status, 200);
+  assert.equal(check.body.update, null);
+  assert.equal(check.body.blockingRelease, 'v2.0.0');
+  assert.equal(check.body.targetTag, 'v2.1.0');
+});
+
 test('browser updates need a gathering-specific maintenance confirmation while service is active', async t => {
   const runtime = mkdtempSync(join(tmpdir(), 'foldback-guarded-update-'));
   t.after(() => rmSync(runtime, { recursive: true, force: true }));
