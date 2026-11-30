@@ -174,16 +174,24 @@ export class ProPresenter {
     return this.frame && this.context()?.key === this.frame.key ? this.frame.data : null;
   }
 
+  diagnostic() {
+    const context = this.context();
+    return context && context.key === this.report?.key ? this.report.reason : null;
+  }
+
   async poll() {
     if (this.busy || this.stopped.signal.aborted) return;
     const context = this.context();
     let data = null;
+    let reason = null;
     if (context) {
       this.busy = true;
       try {
         const signal = this.signal();
         const before = video(await this.read(context.address, CURRENT, signal));
-        if (before && before.mediaId === context.mediaId.toLowerCase()) {
+        if (!before) reason = 'ProPresenter has no video on the presentation layer.';
+        else if (before.mediaId !== context.mediaId.toLowerCase()) reason = 'ProPresenter is playing a different clip.';
+        else {
           const position = await this.read(context.address, POSITION, signal);
           const observedAt = new Date(this.now()).toISOString();
           const after = video(await this.read(context.address, CURRENT, signal));
@@ -191,18 +199,20 @@ export class ProPresenter {
               after.duration === before.duration && after.playing === before.playing) {
             data = { connected: true, identified: true, ambiguous: false, itemId: context.itemId,
               mediaId: context.mediaId, observedAt, remaining: Math.max(0, after.duration - position), playing: after.playing };
-          }
+          } else reason = 'ProPresenter did not provide a consistent playback position.';
         }
       } catch {
-        // A failed or inconsistent sample leaves the existing estimate in charge.
+        reason = 'Could not read ProPresenter playback.';
       } finally {
         this.busy = false;
       }
     }
     if (this.stopped.signal.aborted || this.context()?.key !== context?.key) return;
+    const changed = this.report?.key !== context?.key || this.report?.reason !== reason;
+    this.report = context ? { key: context.key, reason } : null;
     const previous = this.frame;
     this.frame = data ? { key: context.key, data } : null;
-    if (data || previous) this.publish?.();
+    if (data || previous || (context && changed)) this.publish?.();
   }
 
   close() {

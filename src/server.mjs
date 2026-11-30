@@ -12,6 +12,7 @@ import { LiveSync } from './pco-live.mjs';
 import { createPanelUpdater, createUpdateCheck } from './updates.mjs';
 import { ProPresenter, proPresenterAddress } from './propresenter.mjs';
 import { GrassValleyT2, t2Settings } from './grass-valley-t2.mjs';
+import { timerDiagnostics } from './timer-diagnostics.mjs';
 import { manualTakeover } from './manual-takeover.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -52,10 +53,15 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   let expiryTimer;
   const status = () => ({ configured: Boolean(store.state.auth), serverTime: Date.now() });
   const display = () => displayState({ ...store.state, playback: grassValleyT2.playback() ?? propresenter.playback() });
-  const adminState = () => ({
+  const diagnostics = view => timerDiagnostics(view, {
+    t2: { name: 'Grass Valley T2', configured: grassValleyT2.settings(), reason: grassValleyT2.diagnostic() },
+    propresenter: { name: 'ProPresenter', configured: propresenter.address(), reason: propresenter.diagnostic() },
+  });
+  const diagnosticEvent = view => `event: diagnostics\ndata: ${JSON.stringify(diagnostics(view))}\n\n`;
+  const adminState = (view = display()) => ({
     settings: store.state.settings, service: serviceOnStage(store.state), overrides: store.state.overrides,
     manualRevision: store.state.manualTakeover?.revision ?? null,
-    view: display(),
+    view, timerDiagnostics: diagnostics(view),
     displayCount,
     pco: connectionInfo(store.state),
     pcoLive: live.info(),
@@ -74,10 +80,15 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   };
   const publish = () => {
     if (store.state.stageMessage && !activeStageMessage(store.state)) store.state.stageMessage = null;
-    const event = `event: state\ndata: ${JSON.stringify(display())}\n\n`;
-    for (const client of clients.keys()) {
-      if (client.writableLength > 256000) client.destroy();
-      else client.write(event);
+    const view = display();
+    const event = `event: state\ndata: ${JSON.stringify(view)}\n\n`;
+    let details;
+    for (const [response, client] of clients) {
+      if (response.writableLength > 256000) response.destroy();
+      else {
+        response.write(event);
+        if (client.producer && sessions.valid(client.request)) response.write(details ??= diagnosticEvent(view));
+      }
     }
   };
   const scheduleMessageExpiry = () => {
@@ -187,7 +198,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
             }
           });
           response.write(`retry: 2000\nevent: state\ndata: ${JSON.stringify(display())}\n\n`);
-          if (producer) response.write(displayEvent());
+          if (producer) response.write(displayEvent() + diagnosticEvent(display()));
           if (displayClient) publishDisplays();
           return;
         }

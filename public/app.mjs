@@ -66,6 +66,14 @@ function renderAdmin() {
         <div><dt>Video links</dt><dd><span id="preflight-video"></span><ul id="preflight-missing" hidden></ul></dd></div>
       </dl>
     </section>
+    <section class="panel preflight" aria-labelledby="timer-diagnostics-heading">
+      <h2 id="timer-diagnostics-heading">Timer diagnostics</h2>
+      <dl>
+        <div><dt>Timer source</dt><dd id="diagnostic-source"></dd></div>
+        <div><dt>Status</dt><dd id="diagnostic-detail"></dd></div>
+        <div><dt>Projected finish</dt><dd id="diagnostic-finish"></dd></div>
+      </dl>
+    </section>
     <section class="panel preflight" id="manual-control" aria-labelledby="manual-heading" hidden>
       <h2 id="manual-heading">Local takeover</h2>
       <p id="manual-status" class="hint" role="status"></p>
@@ -472,6 +480,10 @@ function renderAdmin() {
   });
   updateService();
   events = new EventSource('/api/producer/events');
+  events.addEventListener('diagnostics', event => {
+    data.timerDiagnostics = JSON.parse(event.data);
+    showTimerDiagnostics(data.timerDiagnostics);
+  });
   events.addEventListener('displays', event => {
     data.displayCount = JSON.parse(event.data);
     updateDisplayCheck(data.displayCount);
@@ -491,6 +503,7 @@ function renderAdmin() {
   events.onerror = () => {
     stage.disconnected();
     updateDisplayCheck(null);
+    showTimerDiagnostics(null);
   };
 }
 
@@ -500,6 +513,15 @@ function updateStatus(view) {
   if (!pill) return;
   const stale = !pcoFresh(service, view.serverTime);
   pill.textContent = service?.localControl ? 'LOCAL CONTROL' : service?.source === 'sample' ? 'SAMPLE MODE' : service?.source === 'pco' ? stale ? 'PCO STALE' : service.status === 'live' ? 'PCO LIVE' : service.status === 'complete' ? 'SERVICE COMPLETE' : 'PCO WAITING' : 'NO SERVICE';
+}
+
+function showTimerDiagnostics(details) {
+  document.querySelector('#diagnostic-source').textContent = details?.source ?? 'Unavailable';
+  document.querySelector('#diagnostic-detail').textContent = details?.detail || '—';
+  const variance = details?.finishVariance;
+  document.querySelector('#diagnostic-finish').textContent = !Number.isFinite(variance) ? '—'
+    : variance === 0 ? 'Projected on time'
+      : `Projected ${durationText(Math.abs(variance))} ${variance > 0 ? 'late' : 'early'}`;
 }
 
 function updateManualControls(view) {
@@ -588,6 +610,7 @@ function updateService() {
   updateStatus(data.view);
   updatePreflight(data.view);
   updateManualControls(data.view);
+  showTimerDiagnostics(data.timerDiagnostics);
   updateDisplayCheck(data.displayCount);
   stage.update(data.view);
   const container = document.querySelector('#running-order');

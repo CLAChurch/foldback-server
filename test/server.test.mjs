@@ -297,9 +297,15 @@ test('ProPresenter can link a specific video and falls back for other media or a
   assert.equal((await send('/api/propresenter/link', link, cookie)).status, 200);
   await app.propresenter.poll();
   assert.equal(clocks(await display()).label, 'Video remaining');
+  assert.equal((await send('/api/admin', undefined, cookie)).body.timerDiagnostics.source, 'ProPresenter');
   offline = true;
   await app.propresenter.poll();
   assert.equal(clocks(await display()).label, 'Video estimate');
+  const diagnostics = (await send('/api/admin', undefined, cookie)).body.timerDiagnostics;
+  assert.equal(diagnostics.source, 'Running-order estimate');
+  assert.match(diagnostics.detail, /Could not read ProPresenter/);
+  assert.ok(Number.isFinite(diagnostics.finishVariance));
+  assert.equal((await display()).timerDiagnostics, undefined);
   offline = false;
 
   await send('/api/overrides', { ...item, source: 'estimate' }, cookie);
@@ -397,6 +403,7 @@ test('Grass Valley T2 reads the linked clip over AMP and falls back if it change
   name = 'Different clip';
   await app.grassValleyT2.poll();
   assert.equal(clocks(await getView()).label, 'Video estimate');
+  assert.match((await send('/api/admin', undefined, cookie)).body.timerDiagnostics.detail, /different clip loaded/);
   offline = true;
   await app.grassValleyT2.poll();
   assert.equal((await getView()).playback, null);
@@ -643,6 +650,7 @@ test('local takeover preserves the cached cue, survives restart, and confirms a 
   const advanced = await post('manual/move', { revision: firstRevision, direction: 'next' });
   assert.equal(advanced.body.view.service.currentItemId, '2');
   assert.equal(advanced.body.view.stageMessage, null);
+  assert.equal(advanced.body.timerDiagnostics.source, 'Local manual timing');
   assert.equal((await post('manual/move', { revision: firstRevision, direction: 'next' })).status, 409);
   assert.equal((await post('pco/stop', {})).status, 409);
   const revision = advanced.body.manualRevision;

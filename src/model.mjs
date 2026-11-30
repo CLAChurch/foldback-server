@@ -122,7 +122,7 @@ export function clocks(view, now = view.serverTime) {
   return {
     item, next: service.items[index + 1] ?? null, remaining, available,
     label: override.video ? (actual ? 'Video remaining' : 'Video estimate') : 'Item time left',
-    video: override.video, over: !override.video && plannedRemaining < 0,
+    actualVideo: Boolean(actual), video: override.video, over: !override.video && plannedRemaining < 0,
     flash: !override.video && plannedRemaining < -(item.duration * 0.1),
     projectedEnd: now + (Math.max(0, remaining) + laterSeconds) * 1000,
     stale: service.source === 'pco' && !service.localControl && !pcoFresh(service, now),

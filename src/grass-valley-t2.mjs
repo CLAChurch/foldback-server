@@ -118,7 +118,8 @@ const transport = async request => {
 async function sample(config, signal, connect, expected, now) {
   return amp(config, signal, connect, async request => {
     const name = await loaded(request);
-    if (!name || (expected && name !== expected)) return null;
+    if (!name) return null;
+    if (expected && name !== expected) return { mismatch: true };
     const before = await transport(request);
     const position = timecode(await request('610c04', '7', '00'), config.frameRate);
     const observedAt = new Date(now()).toISOString();
@@ -190,27 +191,39 @@ export class GrassValleyT2 {
     return this.frame && this.context()?.key === this.frame.key ? this.frame.data : null;
   }
 
+  diagnostic() {
+    const context = this.context();
+    return context && context.key === this.report?.key ? this.report.reason : null;
+  }
+
   async poll() {
     if (this.busy || this.stopped.signal.aborted) return;
     const context = this.context();
     let frame;
+    let reason = null;
     if (context) {
       this.busy = true;
       try {
         frame = await sample(context.config, this.signal(), this.connect, context.mediaId.slice(3), this.now);
+        if (frame?.mismatch) {
+          reason = 'Grass Valley T2 has a different clip loaded.';
+          frame = null;
+        } else if (!frame) reason = 'Grass Valley T2 has no usable timing for the linked clip.';
       } catch {
-        // The running-order timer takes over whenever AMP timing is unavailable.
+        reason = 'Could not read Grass Valley T2 playback.';
       } finally {
         this.busy = false;
       }
     }
     if (this.stopped.signal.aborted || this.context()?.key !== context?.key) return;
+    const changed = this.report?.key !== context?.key || this.report?.reason !== reason;
+    this.report = context ? { key: context.key, reason } : null;
     const previous = this.frame;
     this.frame = frame ? { key: context.key, data: {
       connected: true, identified: true, ambiguous: false, itemId: context.itemId, mediaId: context.mediaId,
       observedAt: frame.observedAt, remaining: frame.remaining, playing: frame.playing,
     } } : null;
-    if (frame || previous) this.publish?.();
+    if (frame || previous || (context && changed)) this.publish?.();
   }
 
   close() {

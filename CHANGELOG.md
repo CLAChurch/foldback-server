@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3 — Timer diagnostics
+
+- Show the active timer source, playback fallback reason, and projected finish variance in the producer panel.
+
 ## 0.5.2 — Local takeover
 
 - Run the cached Planning Center order locally during an outage, then preview and confirm a return to PCO Live.
