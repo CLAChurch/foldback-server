@@ -60,6 +60,7 @@ pointing to a QEMU installation (containing `bin` and `share/qemu`) and optional
 never accepts a physical disk. It boots the ISO as a USB disk in BIOS and UEFI,
 then uses an isolated serial console for an offline install. Validation results
 are written to `artifacts/release/VM-VALIDATION.txt`.
+Pass `--kvm` on a Linux host with access to `/dev/kvm` to speed up validation.
 Pass `--version VERSION` to require the installed app to report that version.
 For a release ISO, also pass `--secure-boot-code` and `--secure-boot-vars`
 with the matching Microsoft-enrolled OVMF files from Debian’s `ovmf` package

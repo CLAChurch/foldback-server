@@ -92,6 +92,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('iso', type=Path)
     parser.add_argument('--version', help='Expected Foldback application version')
+    parser.add_argument('--kvm', action='store_true', help='Use hardware virtualization if the host exposes /dev/kvm')
     parser.add_argument('--secure-boot-code', type=Path, help='Secure Boot-capable OVMF code image')
     parser.add_argument('--secure-boot-vars', type=Path, help='Matching OVMF variables with Microsoft keys enrolled')
     args = parser.parse_args()
@@ -129,7 +130,8 @@ def main():
     disk = work / 'target.qcow2'; blank = work / 'blank.qcow2'
     execute(image_tool, 'create', '-f', 'qcow2', disk, '16G', stdout=subprocess.DEVNULL)
     shutil.copyfile(disk, blank)
-    base = [str(qemu), '-accel', 'tcg,thread=multi', '-cpu', 'max', '-smp', '2', '-m', '4096',
+    acceleration = ['-accel', 'kvm', '-cpu', 'host'] if args.kvm else ['-accel', 'tcg,thread=multi', '-cpu', 'max']
+    base = [str(qemu), *acceleration, '-smp', '2', '-m', '4096',
             '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
             '-netdev', 'user,id=net0,restrict=on,hostfwd=tcp:127.0.0.1:43210-:3210', '-device', 'virtio-net-pci,netdev=net0',
             '-drive', f'file={disk},if=none,id=target,format=qcow2', '-device', f'virtio-blk-pci,drive=target,serial={SERIAL},bootindex=1',
