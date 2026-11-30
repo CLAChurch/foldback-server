@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2 — Local takeover
+
+- Run the cached Planning Center order locally during an outage, then preview and confirm a return to PCO Live.
+
 ## 0.5.1 — Pre-service check and countdown
 
 - Add a producer pre-service check for the selected gathering, first cue, last Planning Center sync, stage display connections, and video items that need a source or linked clip.

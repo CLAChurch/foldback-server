@@ -1,4 +1,4 @@
-import { clocks, durationText, localTime, preServiceCountdown, STALE_AFTER_MS } from '/lib/model.mjs';
+import { clocks, durationText, localTime, pcoFresh, preServiceCountdown } from '/lib/model.mjs';
 
 export function createStage(element, { preview = false } = {}) {
   element.classList.add('stage');
@@ -50,11 +50,16 @@ export function createStage(element, { preview = false } = {}) {
     const notice = q('.stage-notice');
     const notices = [];
     if (view.service?.source === 'sample') notices.push('SAMPLE SERVICE');
+    if (view.service?.localControl) notices.push('LOCAL CONTROL');
     if (transportLost) notices.push('SERVER CONNECTION LOST · TIMING CONTINUES');
-    else if (view.service?.source === 'pco' && (!view.service.connected || now - Date.parse(view.service.lastSuccessAt) > STALE_AFTER_MS)) notices.push(countdown ? 'PCO DATA STALE · LAST KNOWN SCHEDULE' : 'PCO DATA STALE · LAST KNOWN ITEM');
+    else if (view.service?.source === 'pco' && !view.service.localControl && !pcoFresh(view.service, now)) notices.push(countdown ? 'PCO DATA STALE · LAST KNOWN SCHEDULE' : 'PCO DATA STALE · LAST KNOWN ITEM');
     notice.hidden = notices.length === 0; notice.textContent = notices.join('  /  ');
     if (!timing) {
-      set('.stage-empty h1', view.service?.source === 'pco' ? view.service.status === 'complete' ? 'Service complete.' : 'Waiting for PCO Live.' : 'Ready when you are.');
+      const service = view.service;
+      const heading = service?.status === 'complete' ? 'Service complete.'
+        : service?.localControl ? 'Waiting for the first local item.'
+        : service?.source === 'pco' ? 'Waiting for PCO Live.' : 'Ready when you are.';
+      set('.stage-empty h1', heading);
       set('.stage-empty p:not(.pairing)', view.service?.source === 'pco' ? view.service.statusMessage || 'Waiting for the selected service time.' : 'Choose a service in the control panel.');
       if (countdown) {
         const { item, startsAt, remaining } = countdown;

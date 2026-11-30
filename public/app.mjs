@@ -1,5 +1,5 @@
 import { createStage } from '/stage.mjs';
-import { durationText, localTime, overrideKey, STALE_AFTER_MS, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from '/lib/model.mjs';
+import { durationText, localTime, overrideKey, pcoFresh, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from '/lib/model.mjs';
 import { renderPlanningCenter } from '/pco.mjs';
 import { createServicePicker } from '/service-picker.mjs';
 import { createProPresenterPicker } from '/propresenter.mjs';
@@ -65,7 +65,26 @@ function renderAdmin() {
         <div><dt>Stage display</dt><dd id="preflight-display"></dd></div>
         <div><dt>Video links</dt><dd><span id="preflight-video"></span><ul id="preflight-missing" hidden></ul></dd></div>
       </dl>
-    </section><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section></section>
+    </section>
+    <section class="panel preflight" id="manual-control" aria-labelledby="manual-heading" hidden>
+      <h2 id="manual-heading">Local takeover</h2>
+      <p id="manual-status" class="hint" role="status"></p>
+      <div class="pco-actions">
+        <button id="manual-start" type="button">Take local control</button>
+        <button id="manual-prev" type="button">Previous item</button>
+        <button id="manual-next" type="button" class="primary">Next item</button>
+        <button id="manual-preview" type="button">Preview return to PCO Live</button>
+        <button id="manual-stop" type="button">Stop local service</button>
+      </div>
+    </section>
+    <dialog class="pro-picker" id="manual-handoff">
+      <h2>Return to Planning Center Live</h2>
+      <p id="manual-handoff-summary"></p>
+      <div class="pco-actions">
+        <button id="manual-resume" type="button" class="primary">Return to PCO Live</button>
+        <form method="dialog"><button type="submit">Keep local control</button></form>
+      </div>
+    </dialog><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section></section>
     <section class="panel admin-settings-page" id="campus-settings" data-page hidden><form id="settings-form"><label>Campus name<input name="campus" required maxlength="60"></label><label>Foldback output<select name="output"><option value="direct">Direct HDMI or DisplayPort</option><option value="propresenter">ProPresenter routing</option></select></label><p class="hint">On the installed appliance, the TV starts automatically in direct mode. ProPresenter mode stops the local renderer and keeps the display URL available.</p><label>Resolve item person from<select name="personMode"><option value="scheduled-fallback">Scheduled person, then item note</option><option value="scheduled">Scheduled person only</option><option value="note">Item note only</option></select></label><label>Person item-note field<input name="personNote" maxlength="80" placeholder="Person"></label><label>Preferred network<select name="networkPreference"><option value="ethernet">Wired Ethernet</option><option value="wifi">Wi-Fi</option></select></label><p class="hint">On the installed server, use the local console and sudo nmtui to connect Ethernet or Wi-Fi. The preference here is saved for campus setup.</p><div class="timezone-field"><span>Campus clock</span><strong>BC Pacific · UTC−7 year-round</strong></div><button class="primary" type="submit">Save campus settings</button></form></section>
     <section class="panel admin-settings-page" id="connections" data-page hidden><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div id="propresenter-setup"></div><div id="t2-setup"></div><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel admin-settings-page" id="access" data-page hidden><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section>
     <footer>Campus Foldback <span>Read-only PCO sync · Advance items in PCO Live</span></footer></main></div>`;
@@ -416,6 +435,41 @@ function renderAdmin() {
       }
     });
   });
+  const manualDialog = document.querySelector('#manual-handoff');
+  let handoff;
+  const runManual = (id, operation) => {
+    const button = document.querySelector('#manual-' + id);
+    button.onclick = async () => {
+      await action(button, operation);
+      updateManualControls(data.view);
+    };
+  };
+  const changeControl = async (operation, body) => {
+    data = await api('/api/manual/' + operation, body);
+    updateService();
+  };
+  runManual('start', () => changeControl('start', { serviceId: data.service.id, timeId: data.service.timeId }));
+  for (const [button, direction] of [['prev', 'previous'], ['next', 'next']]) {
+    runManual(button, () => changeControl('move', { direction, revision: data.manualRevision }));
+  }
+  runManual('preview', async () => {
+    const revision = data.manualRevision;
+    const preview = await api('/api/manual/preview', { revision });
+    handoff = { revision, key: preview.key };
+    document.querySelector('#manual-handoff-summary').textContent = preview.status === 'live'
+      ? `${preview.title} · ${preview.label} ${durationText(preview.remaining)}${preview.remaining < 0 ? ' over' : ''} at preview`
+      : preview.status === 'complete' ? 'Planning Center marks this gathering complete.'
+        : 'Planning Center is waiting for this gathering to start.';
+    manualDialog.showModal();
+  });
+  runManual('resume', async () => {
+    manualDialog.close();
+    await changeControl('resume', handoff);
+  });
+  runManual('stop', async () => {
+    if (!confirm('Stop this local service and clear the selected gathering from the display?')) return;
+    await changeControl('stop', { revision: data.manualRevision });
+  });
   updateService();
   events = new EventSource('/api/producer/events');
   events.addEventListener('displays', event => {
@@ -426,6 +480,7 @@ function renderAdmin() {
     const view = JSON.parse(event.data); stage.update(view); picker.status(view); updateStatus(view);
     showMessageStatus(view.stageMessage);
     updatePreflight(view);
+    updateManualControls(view);
     const signature = JSON.stringify([view.service ? { ...view.service, lastSuccessAt: null } : null, view.overrides, view.people]);
     if (signature !== refreshSignature && !refreshing) {
       refreshing = true;
@@ -443,8 +498,30 @@ function updateStatus(view) {
   const service = view.service;
   const pill = document.querySelector('.status-pill');
   if (!pill) return;
-  const stale = service && (!service.connected || view.serverTime - Date.parse(service.lastSuccessAt) > STALE_AFTER_MS);
-  pill.textContent = service?.source === 'sample' ? 'SAMPLE MODE' : service?.source === 'pco' ? stale ? 'PCO STALE' : service.status === 'live' ? 'PCO LIVE' : service.status === 'complete' ? 'SERVICE COMPLETE' : 'PCO WAITING' : 'NO SERVICE';
+  const stale = !pcoFresh(service, view.serverTime);
+  pill.textContent = service?.localControl ? 'LOCAL CONTROL' : service?.source === 'sample' ? 'SAMPLE MODE' : service?.source === 'pco' ? stale ? 'PCO STALE' : service.status === 'live' ? 'PCO LIVE' : service.status === 'complete' ? 'SERVICE COMPLETE' : 'PCO WAITING' : 'NO SERVICE';
+}
+
+function updateManualControls(view) {
+  const service = view.service;
+  const local = Boolean(service?.localControl);
+  const connected = pcoFresh(service, view.serverTime);
+  const canTakeOver = service?.source === 'pco' && !connected && service.status !== 'complete' && service.items.length > 0;
+  document.querySelector('#manual-control').hidden = !local && !canTakeOver;
+  document.querySelector('#manual-start').hidden = local || !canTakeOver;
+  document.querySelector('#manual-status').textContent = local
+    ? connected ? 'Planning Center reconnected. Preview its current state before returning to Live.'
+      : 'The stage is following the cached running order on this server.'
+    : 'Planning Center Live is unavailable. You can run the cached order from this panel.';
+  for (const id of ['prev', 'next', 'preview', 'stop']) document.querySelector('#manual-' + id).hidden = !local;
+  if (!local) return;
+  const index = service.items.findIndex(item => item.id === service.currentItemId);
+  const complete = service.status === 'complete';
+  document.querySelector('#manual-prev').disabled = !complete && index <= 0;
+  const next = document.querySelector('#manual-next');
+  next.disabled = complete;
+  next.textContent = index < 0 ? 'Start first item' : index === service.items.length - 1 ? 'Finish locally' : 'Next item';
+  document.querySelector('#manual-preview').disabled = !connected;
 }
 
 function updateDisplayCheck(count) {
@@ -471,7 +548,7 @@ function updatePreflight(view) {
 
   const pcoStatus = document.querySelector('#preflight-pco');
   const synced = time(service?.lastSuccessAt);
-  const fresh = service?.connected && view.serverTime - Date.parse(service.lastSuccessAt) <= STALE_AFTER_MS;
+  const fresh = pcoFresh(service, view.serverTime);
   pcoStatus.textContent = !pco ? 'No Planning Center gathering selected'
     : !synced ? 'Waiting for first sync' : `${fresh ? 'Synced' : 'Stale'} · Last sync ${synced}`;
 
@@ -510,12 +587,14 @@ function updateService() {
   document.querySelector('#load-sample').disabled = data.service?.source === 'pco';
   updateStatus(data.view);
   updatePreflight(data.view);
+  updateManualControls(data.view);
   updateDisplayCheck(data.displayCount);
   stage.update(data.view);
   const container = document.querySelector('#running-order');
   if (!data.service) { container.innerHTML = '<div class="empty-order"><strong>Your running order will appear here.</strong><p>Load the sample service to check the layout, names, video estimates, and clocks.</p></div>'; return; }
-  container.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Item / person / description</th><th>Minutes</th><th>Video</th><th>Video source</th><th>${data.service.source === 'sample' ? 'Sample controls' : 'PCO Live'}</th></tr></thead><tbody>${data.service.items.map((item, index) => {
+  container.innerHTML = `<div class="table-scroll"><table><thead><tr><th>Item / person / description</th><th>Minutes</th><th>Video</th><th>Video source</th><th>${data.service.source === 'sample' ? 'Sample controls' : data.service.localControl ? 'Local control' : 'PCO Live'}</th></tr></thead><tbody>${data.service.items.map((item, index) => {
     const current = item.id === data.service.currentItemId;
+    const local = data.service.localControl;
     const override = data.overrides[overrideKey(data.service.id, item.id)] || { video: false, source: 'auto' };
     const isT2 = override.source === 't2';
     const videoActions = override.video && override.source !== 'estimate' ? `
@@ -525,8 +604,8 @@ function updateService() {
           : `<button type="button" data-pro-link ${data.propresenter ? '' : 'disabled'}>${override.mediaId ? 'Change clip' : 'Choose clip'}</button>`}
         ${override.mediaId ? '<button type="button" data-video-unlink>Unlink</button>' : ''}
       </div>` : '';
-    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td><select name="source" aria-label="${escapeHTML(item.title)} video source" ${override.video ? '' : 'disabled'}><option value="auto" ${override.source === 'auto' ? 'selected' : ''}>ProPresenter · estimate until linked</option><option value="t2" ${isT2 ? 'selected' : ''}>Grass Valley T2</option><option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only</option></select>${videoActions}${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
-  }).join('')}</tbody></table></div><p class="hint table-note">${data.service.source === 'sample' ? 'Sample controls affect this preview and TV display only.' : 'This running order is read-only. Advance items in PCO Live; changes sync automatically.'}</p>`;
+    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td><select name="source" aria-label="${escapeHTML(item.title)} video source" ${override.video ? '' : 'disabled'}><option value="auto" ${override.source === 'auto' ? 'selected' : ''}>ProPresenter · estimate until linked</option><option value="t2" ${isT2 ? 'selected' : ''}>Grass Valley T2</option><option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only</option></select>${videoActions}${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${local ? current ? 'Live locally' : 'Local running order' : current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
+  }).join('')}</tbody></table></div><p class="hint table-note">${data.service.source === 'sample' ? 'Sample controls affect this preview and TV display only.' : data.service.localControl ? 'Use the local takeover controls to move through this cached order.' : 'This running order is read-only. Advance items in PCO Live; changes sync automatically.'}</p>`;
 }
 
 async function boot() {

@@ -45,6 +45,17 @@ export function personFor(item, settings) {
   return item.scheduledPerson || note;
 }
 
+export function serviceOnStage({ service, manualTakeover }) {
+  if (!manualTakeover || service?.source !== 'pco') return service;
+  return { ...manualTakeover.service, connected: service.connected,
+    lastSuccessAt: service.lastSuccessAt, syncMessage: service.syncMessage };
+}
+
+export function pcoFresh(service, now) {
+  const age = now - Date.parse(service?.lastSuccessAt);
+  return service?.source === 'pco' && service.connected && age >= 0 && age <= STALE_AFTER_MS;
+}
+
 export function stageMessageItem(service) {
   return service?.currentItemId
     ? JSON.stringify([service.id, service.timeId, service.currentItemId]) : null;
@@ -53,13 +64,13 @@ export function stageMessageItem(service) {
 export function activeStageMessage(state, now = Date.now()) {
   const message = state.stageMessage;
   if (!message || (message.expiresAt != null && now >= message.expiresAt)) return null;
-  const item = stageMessageItem(state.service);
+  const item = stageMessageItem(serviceOnStage(state));
   if (message.mode === 'next' && item !== null && item !== message.item) return null;
   return message;
 }
 
 export function displayState(state, now = Date.now()) {
-  const service = state.service;
+  const service = serviceOnStage(state);
   const message = activeStageMessage(state, now);
   return {
     configured: Boolean(state.auth), serverTime: now,
@@ -114,7 +125,7 @@ export function clocks(view, now = view.serverTime) {
     video: override.video, over: !override.video && plannedRemaining < 0,
     flash: !override.video && plannedRemaining < -(item.duration * 0.1),
     projectedEnd: now + (Math.max(0, remaining) + laterSeconds) * 1000,
-    stale: service.source !== 'sample' && (!service.connected || now - Date.parse(service.lastSuccessAt) > STALE_AFTER_MS),
+    stale: service.source === 'pco' && !service.localControl && !pcoFresh(service, now),
   };
 }
 

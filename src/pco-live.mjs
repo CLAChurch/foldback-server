@@ -275,7 +275,7 @@ export class LiveSync {
     });
   }
   stop() {
-    this.store.update(state => { state.pcoSelection = null; if (state.service?.source === 'pco') { state.service = null; state.playback = null; } });
+    this.store.update(state => { state.pcoSelection = null; state.manualTakeover = null; if (state.service?.source === 'pco') { state.service = null; state.playback = null; } });
     this.cache = null; clearTimeout(this.timer); this.nextAttemptAt = null; this.publish();
   }
   invalidate() { this.cache = null; this.kick(0); }

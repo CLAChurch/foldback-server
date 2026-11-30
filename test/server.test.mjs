@@ -615,3 +615,59 @@ test('authenticated PCO catalogs/selection drive the public display independentl
   assert.equal((await send('/api/pco/stop',{},again)).body.service,null);
   assert.equal((await send('/api/demo/load',{},again)).status,200);
 });
+
+
+test('local takeover preserves the cached cue, survives restart, and confirms a fresh handoff', async t => {
+  const fixture = new PcoFixture();
+  fixture.now = Date.now();
+  fixture.advance('301', fixture.now - 20000);
+  const options = { pcoFetch: fixture.fetch, pcoNow: () => fixture.now, pcoAutomatic: false };
+  const { send, auth, app, directory } = await setup(t, options);
+  const cookie = await auth();
+  const get = async () => (await send('/api/admin', undefined, cookie)).body;
+  const post = (path, body) => send('/api/' + path, body, cookie);
+  await post('pco/save', {method:'pat', clientId:'test-id', clientSecret:'test-secret', contactEmail:'fixture@example.org'});
+  await post('pco/test', {});
+  const original = (await post('pco/select', SELECTION)).body.service;
+  const selection = { serviceId: original.id, timeId: original.timeId };
+  assert.equal((await send('/api/manual/start', selection)).status, 401);
+  assert.equal((await post('manual/start', selection)).status, 409);
+  fixture.failure = { matches: () => true, status: 503 };
+  await app.live.poll();
+  const takeover = await post('manual/start', selection);
+  assert.equal(takeover.status, 200);
+  assert.equal(takeover.body.view.service.localControl, true);
+  assert.equal(takeover.body.view.service.liveStart, original.liveStart);
+  const firstRevision = takeover.body.manualRevision;
+  await post('stage-message/show', { text: 'Hold', mode: 'next' });
+  const advanced = await post('manual/move', { revision: firstRevision, direction: 'next' });
+  assert.equal(advanced.body.view.service.currentItemId, '2');
+  assert.equal(advanced.body.view.stageMessage, null);
+  assert.equal((await post('manual/move', { revision: firstRevision, direction: 'next' })).status, 409);
+  assert.equal((await post('pco/stop', {})).status, 409);
+  const revision = advanced.body.manualRevision;
+  assert.equal((await post('manual/preview', { revision })).status, 409);
+
+  const restarted = createApp({ directory, ...options });
+  assert.equal(restarted.store.state.manualTakeover.service.currentItemId, '2');
+  assert.equal(restarted.store.state.manualTakeover.service.liveStart, advanced.body.service.liveStart);
+  restarted.close();
+
+  fixture.failure = null;
+  fixture.now = Date.now();
+  fixture.advance('303', fixture.now - 1000);
+  await app.live.poll();
+  assert.equal((await get()).view.service.currentItemId, '2');
+  const preview = await post('manual/preview', { revision });
+  assert.equal(preview.status, 200);
+  assert.equal(preview.body.title, 'Campus video');
+  fixture.advance('304', fixture.now);
+  await app.live.poll();
+  assert.equal((await post('manual/resume', { revision, key: preview.body.key })).status, 409);
+  const refreshed = await post('manual/preview', { revision });
+  const returned = await post('manual/resume', { revision, key: refreshed.body.key });
+  assert.equal(returned.body.view.service.localControl, undefined);
+  assert.equal(returned.body.view.service.currentItemId, '4');
+  assert.equal(returned.body.view.service.liveStart, new Date(fixture.now).toISOString());
+  assert.ok(fixture.calls.every(call => call.options.method === 'GET'));
+});

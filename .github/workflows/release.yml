@@ -3,7 +3,9 @@ on:
   push:
     tags:
       - 'v*'
-      - '!v0.5.1' # Source-only milestone before the v0.6.0 alpha package.
+      # Source-only milestones before the v0.6.0 alpha package.
+      - '!v0.5.1'
+      - '!v0.5.2'
 permissions:
   contents: read
 jobs:

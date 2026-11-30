@@ -1,4 +1,4 @@
-import { CAMPUS_ZONE, localTime, STALE_AFTER_MS } from '/lib/model.mjs';
+import { CAMPUS_ZONE, localTime, pcoFresh } from '/lib/model.mjs';
 
 export function createServicePicker(element, { request, changed, toast }) {
   let data; let signature = ''; let generation = 0; let disposed = false;
@@ -6,9 +6,10 @@ export function createServicePicker(element, { request, changed, toast }) {
     const service = view?.service;
     const target = element.querySelector('[data-sync-status]');
     if (!target) return;
-    const stale = service?.source === 'pco' && (!service.connected || view.serverTime - Date.parse(service.lastSuccessAt) > STALE_AFTER_MS);
+    const stale = service?.source === 'pco' && !pcoFresh(service, view.serverTime);
     target.textContent = service?.source === 'pco'
-      ? stale ? service.syncMessage || 'PCO data is stale. Keeping the last known item while reconnecting.' : service.statusMessage || `Following PCO Live${service.timeName ? ' · ' + service.timeName : ''}. Advance items in Planning Center.`
+      ? service.localControl ? 'Local control is active. Foldback is still checking Planning Center for reconnection.'
+      : stale ? service.syncMessage || 'PCO data is stale. Keeping the last known item while reconnecting.' : service.statusMessage || `Following PCO Live${service.timeName ? ' · ' + service.timeName : ''}. Advance items in Planning Center.`
       : 'Select a service below. The sample remains separate from Planning Center.';
     target.classList.toggle('sync-warning', Boolean(stale));
     const warnings = element.querySelector('[data-sync-warnings]');
@@ -17,10 +18,11 @@ export function createServicePicker(element, { request, changed, toast }) {
   }
   function render() {
     const currentGeneration = ++generation;
-    const ready = data.pco.configured && data.pco.verifiedAt && (data.pco.method === 'pat' || data.pco.authorized);
-    element.innerHTML = `<div class="panel-heading"><div><div class="eyebrow">PLANNING CENTER LIVE</div><h2>Choose a service to follow</h2></div><button type="button" data-stop ${data.service?.source === 'pco' || data.pcoLive?.selection ? '' : 'disabled'}>Stop following</button></div>
+    const local = Boolean(data.service?.localControl);
+    const ready = !local && data.pco.configured && data.pco.verifiedAt && (data.pco.method === 'pat' || data.pco.authorized);
+    element.innerHTML = `<div class="panel-heading"><div><div class="eyebrow">PLANNING CENTER LIVE</div><h2>Choose a service to follow</h2></div><button type="button" data-stop ${!local && (data.service?.source === 'pco' || data.pcoLive?.selection) ? '' : 'disabled'}>Stop following</button></div>
       <p class="hint" data-sync-status role="status"></p><p class="hint sync-warning" data-sync-warnings hidden></p>
-      ${ready ? `<form class="service-picker-form"><label>Service type<select name="serviceTypeId" required aria-label="Service type"></select></label><label>Plan<select name="planId" required aria-label="Plan"></select></label><label>Specific service time<select name="timeId" required aria-label="Specific service time"></select></label><label class="older-plans"><input type="checkbox" name="older"> Include plans from the past year</label><div class="pco-actions"><button type="submit" class="primary">Follow PCO Live</button><button type="button" data-reload>Refresh choices</button></div></form>` : '<p class="hint">Connect Planning Center and test Services access in <a href="#connections">Connections</a> to choose a real service.</p>'}`;
+      ${ready ? `<form class="service-picker-form"><label>Service type<select name="serviceTypeId" required aria-label="Service type"></select></label><label>Plan<select name="planId" required aria-label="Plan"></select></label><label>Specific service time<select name="timeId" required aria-label="Specific service time"></select></label><label class="older-plans"><input type="checkbox" name="older"> Include plans from the past year</label><div class="pco-actions"><button type="submit" class="primary">Follow PCO Live</button><button type="button" data-reload>Refresh choices</button></div></form>` : local ? '' : '<p class="hint">Connect Planning Center and test Services access in <a href="#connections">Connections</a> to choose a real service.</p>'}`;
     status(data.view);
     const valid = () => !disposed && currentGeneration === generation;
     const form = element.querySelector('form');
@@ -95,7 +97,7 @@ export function createServicePicker(element, { request, changed, toast }) {
   return {
     update(value) {
       data = value;
-      const next = JSON.stringify([data.pco.configured, data.pco.verifiedAt, data.pco.authorized, data.pcoLive?.selection, data.service?.source]);
+      const next = JSON.stringify([data.pco.configured, data.pco.verifiedAt, data.pco.authorized, data.pcoLive?.selection, data.service?.source, data.service?.localControl]);
       if (signature !== next) { signature = next; render(); }
       else status(data.view);
     },

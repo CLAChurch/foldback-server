@@ -5,13 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 import { Store } from './store.mjs';
 import { Sessions, pairingCode, hashPassword, verifyPassword } from './auth.mjs';
-import { activeStageMessage, displayState, overrideKey, sampleService, stageMessageItem, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from './model.mjs';
+import { activeStageMessage, displayState, overrideKey, sampleService, serviceOnStage, stageMessageItem, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from './model.mjs';
 import { PlanningCenter, connectionInfo, CALLBACK_PATH } from './pco.mjs';
 import { physicalOutputs } from './hardware.mjs';
 import { LiveSync } from './pco-live.mjs';
 import { createPanelUpdater, createUpdateCheck } from './updates.mjs';
 import { ProPresenter, proPresenterAddress } from './propresenter.mjs';
 import { GrassValleyT2, t2Settings } from './grass-valley-t2.mjs';
+import { manualTakeover } from './manual-takeover.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -35,6 +36,10 @@ export function createDisplayHandler(handler) {
 export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true, updateFetch, proPresenterFetch, t2Connect, updateRuntimeDir } = {}) {
   const store = new Store(directory);
   const sessions = new Sessions();
+  const manual = manualTakeover(store, pcoNow);
+  const requirePcoSelectionChange = () => {
+    if (store.state.manualTakeover) fail(409, 'Return to PCO Live or stop local control before changing the Planning Center connection or gathering.');
+  };
   const pco = new PlanningCenter(store, { fetchImpl: pcoFetch, now: pcoNow });
   const checkUpdates = createUpdateCheck(appVersion, updateFetch);
   const appliance = process.env.FOLDBACK_APPLIANCE === '1';
@@ -48,7 +53,8 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const status = () => ({ configured: Boolean(store.state.auth), serverTime: Date.now() });
   const display = () => displayState({ ...store.state, playback: grassValleyT2.playback() ?? propresenter.playback() });
   const adminState = () => ({
-    settings: store.state.settings, service: store.state.service, overrides: store.state.overrides,
+    settings: store.state.settings, service: serviceOnStage(store.state), overrides: store.state.overrides,
+    manualRevision: store.state.manualTakeover?.revision ?? null,
     view: display(),
     displayCount,
     pco: connectionInfo(store.state),
@@ -146,6 +152,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           const binding = /(?:^|;\s*)foldback_pco_oauth=([^;]+)/.exec(request.headers.cookie ?? '')?.[1];
           try {
             await live.manual(async () => {
+              requirePcoSelectionChange();
               await pco.callback(url.searchParams, binding, token => sessions.validToken(token), originOf(request));
               // A completed sign-in is distinct from proof that Services is accessible.
               await pco.verify();
@@ -238,6 +245,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         return await live.manual(async () => {
           if (pco.busy) fail(409, 'Another Planning Center request is in progress. Try again shortly.');
           const kind = path.slice('/api/pco/'.length);
+          if (['select', 'stop', 'save', 'test', 'disconnect', 'authorize'].includes(kind)) requirePcoSelectionChange();
           if (['service-types', 'plans', 'times'].includes(kind)) return json(response, await live.browse(kind, body));
           if (path === '/api/pco/select') await live.select(body);
           else if (path === '/api/pco/stop') live.stop();
@@ -269,13 +277,28 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           return json(response, { ok: true }, 200, { 'Set-Cookie': cookie(sessions.create()) });
         } finally { hashing = false; }
       }
-      if (path === '/api/stage-message/show') {
+      if (path === '/api/manual/start') {
+        manual.start(body);
+      } else if (path === '/api/manual/move') {
+        choice(body.direction, ['previous', 'next']);
+        manual.move(body);
+      } else if (path === '/api/manual/preview') {
+        return json(response, manual.preview(body));
+      } else if (path === '/api/manual/resume') {
+        manual.resume(body);
+      } else if (path === '/api/manual/stop') {
+        await live.manual(() => {
+          if (!sessions.valid(request)) fail(401, 'Please log in.');
+          manual.requireRevision(body.revision);
+          live.stop();
+        });
+      } else if (path === '/api/stage-message/show') {
         const message = text(body.text, STAGE_MESSAGE_LIMIT);
         if (!message) fail(400, 'Enter a stage message.');
         const mode = choice(body.mode, Object.keys(STAGE_MESSAGE_MODES));
         const expiresAt = mode === 'manual' || mode === 'next' ? null : Date.now() + Number(mode) * 60000;
         store.update(state => {
-          state.stageMessage = { text: message, mode, expiresAt, item: stageMessageItem(state.service) };
+          state.stageMessage = { text: message, mode, expiresAt, item: stageMessageItem(serviceOnStage(state)) };
         });
         scheduleMessageExpiry();
       } else if (path === '/api/stage-message/clear') {
@@ -341,7 +364,8 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         const address = () => fromT2 ? grassValleyT2.settings() : propresenter.address();
         const connection = address();
         const current = () => {
-          const { service, overrides } = store.state;
+          const { overrides } = store.state;
+          const service = serviceOnStage(store.state);
           if (service?.id !== body.serviceId || service?.timeId !== body.timeId ||
               !service?.items.some(item => item.id === body.itemId)) return null;
           return overrides[overrideKey(service.id, body.itemId)];
@@ -366,7 +390,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         publish();
         return json(response, { ...adminState(), linkedVideoName: clip.name });
       } else if (path === '/api/overrides') {
-        const service = store.state.service;
+        const service = serviceOnStage(store.state);
         if (!service || !service.items.some(item => item.id === body.itemId)) fail(400, 'Unknown item.');
         if (typeof body.video !== 'boolean') fail(400, 'Invalid video flag.');
         const source = choice(body.source, ['auto', 'estimate', 't2']);

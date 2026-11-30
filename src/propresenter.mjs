@@ -1,5 +1,5 @@
 import { isIPv4 } from 'node:net';
-import { itemOverride, STALE_AFTER_MS } from './model.mjs';
+import { itemOverride, pcoFresh, serviceOnStage } from './model.mjs';
 
 const CURRENT = '/v1/transport/presentation/current';
 const POSITION = '/v1/transport/presentation/time';
@@ -60,14 +60,13 @@ export class ProPresenter {
 
   context() {
     const address = this.address();
-    const { service } = this.store.state;
+    const service = serviceOnStage(this.store.state);
     if (!address || !service?.currentItemId || !service.liveStart) return null;
-    if (service.source === 'pco' && (!service.connected ||
-        !(this.now() - Date.parse(service.lastSuccessAt) <= STALE_AFTER_MS))) return null;
+    if (service.source === 'pco' && !service.localControl && !pcoFresh(service, this.now())) return null;
     const { video, source, mediaId } = itemOverride(this.store.state, service.currentItemId);
     if (!video || source === 'estimate' || typeof mediaId !== 'string' || !UUID.test(mediaId)) return null;
     return { address, itemId: service.currentItemId, mediaId,
-      key: JSON.stringify([address, service.id, service.timeId, service.currentItemId, service.liveStart, mediaId]) };
+      key: JSON.stringify([address, service.id, service.timeId, service.currentItemId, service.liveStart, Boolean(service.localControl), mediaId]) };
   }
 
   signal() {
