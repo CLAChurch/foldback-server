@@ -23,7 +23,7 @@ A self-hosted stage display and password-protected control panel for churches. O
 | ProPresenter playback telemetry | Campus connection worked on an earlier build. Verify the intended file with the v0.6.0 presentation playlist picker. |
 | Grass Valley T2 playback telemetry | AMP integration tested with a simulated device. Campus hardware validation pending. |
 | Direct TV kiosk and ProPresenter routing | Campus direct-monitor output worked. ProPresenter webview routing still needs validation. |
-| Debian 13 amd64 offline USB install, BIOS and UEFI | VM tested; Secure Boot unsupported |
+| Debian 13 amd64 offline USB install, BIOS and UEFI | USB ISO installation confirmed on the campus appliance. v0.6.0 boot and install verified in BIOS and UEFI VMs. |
 | Ethernet and local Wi-Fi configuration | Included; chipset compatibility must be tested |
 | Browser updates, private backups and rollback | v0.5.0 → v0.6.0 upgrade and rollback verified in a VM. Campus appliance verification is pending. |
 

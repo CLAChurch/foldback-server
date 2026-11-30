@@ -54,7 +54,7 @@ Follow [PCO-LIVE.md](PCO-LIVE.md) for details and account-backed acceptance chec
 
 ## Appliance and release validation
 
-**Campus result** — Graham confirmed that the stage display worked on a physical monitor connected directly to the appliance. ProPresenter webview routing, connector-specific coverage, and reconnect behavior remain open.
+**Campus result** — Graham installed the campus appliance from a Foldback USB ISO and confirmed stage output on a directly connected monitor. The campus ISO version is unknown. ProPresenter webview routing, connector-specific coverage, and reconnect behavior remain open.
 
 **VM results for v0.6.0** — The ISO booted as USB in BIOS and UEFI, installed offline, and rebooted in both firmware modes with the USB removed. The existing v0.5.0 producer panel installed the v0.6.0 archive in a VM. Rollback to v0.5.0 preserved the password, campus settings, and stage message. [Installer validation results](https://github.com/CLAChurch/foldback-server/releases/download/v0.6.0/VM-VALIDATION.txt)
 
