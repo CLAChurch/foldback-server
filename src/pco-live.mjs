@@ -1,4 +1,4 @@
-// Read-only Services adapter. Live is advanced by the operator in Planning Center.
+// Planning Center Services synchronization and opt-in Live advancement.
 const BASE = 'https://api.planningcenteronline.com';
 const fail = (message, status = 502) => Object.assign(new Error(message), { status });
 export function pcoId(value) {
@@ -116,9 +116,10 @@ export async function loadSnapshot(get, selection, settings, now) {
   return { plan, time, bundle, ...people, loadedAt: now };
 }
 
-export async function readLive(get, selection) {
+export async function readLive(get, selection, { withNext = false } = {}) {
   const path = collectionPath(selection) + '/live';
-  const document = await get(path + '?include=current_item_time', { allowMissing: true });
+  const includes = withNext ? 'current_item_time,next_item_time' : 'current_item_time';
+  const document = await get(path + '?include=' + includes, { allowMissing: true });
   const lives = Array.isArray(document.data) ? document.data : document.data ? [document.data] : [];
   if (lives.length > 1 || lives.some(live => live.type !== 'Live')) throw fail('Planning Center returned an ambiguous Live state.');
   const reference = rel(lives[0], 'current_item_time');
@@ -126,7 +127,13 @@ export async function readLive(get, selection) {
   let current = (document.included ?? []).find(resource => resource.type === 'ItemTime' && resource.id === reference.id);
   if (!current) current = (await get(`${path}/${pcoId(lives[0].id)}/current_item_time`)).data;
   if (current?.type !== 'ItemTime' || current.id !== reference.id) throw fail('Planning Center returned incomplete Live timing.');
-  return { current, authoritative: true };
+  if (!withNext) return { current, authoritative: true };
+  const liveId = pcoId(lives[0].id);
+  const nextId = rel(lives[0], 'next_item_time')?.id;
+  let next = (document.included ?? []).find(resource => resource.type === 'ItemTime' && resource.id === nextId);
+  if (!next && nextId) next = (await get(`${path}/${liveId}/next_item_time`)).data;
+  if (nextId && (next?.type !== 'ItemTime' || next.id !== nextId)) throw fail('Planning Center returned incomplete next-item timing.');
+  return { current, next, liveId, canControl: lives[0].attributes?.can_control === true };
 }
 
 export function normalizeService(selection, snapshot, live, settings, previous, now) {
@@ -243,6 +250,31 @@ export class LiveSync {
     this.manualCount++; clearTimeout(this.timer);
     try { await this.inflight; return await operation(); }
     finally { this.manualCount--; this.kick(); }
+  }
+  async advanceFromSlide(expected, verifySlide, stillArmed) {
+    await this.manual(() => this.pco.read(async (get, advance) => {
+      const selection = this.store.state.pcoSelection;
+      if (!selection || !stillArmed()) throw fail('The armed gathering changed.', 409);
+      const live = await readLive(get, selection, { withNext: true });
+      if (!live.canControl) throw fail('The Planning Center account does not currently have Live control.', 409);
+      const { current, next } = live;
+      if (current.id !== expected.activeItemTimeId || rel(current, 'item')?.id !== expected.currentId ||
+          rel(current, 'plan_time')?.id !== selection.timeId || date(current.attributes?.live_end_at) ||
+          date(current.attributes?.live_start_at) !== expected.start ||
+          rel(next, 'item')?.id !== expected.nextId || rel(next, 'plan_time')?.id !== selection.timeId ||
+          next.attributes?.exclude === true) {
+        throw fail('Planning Center’s current or next cue changed. Review the running order.', 409);
+      }
+      if (!await verifySlide()) throw fail('The active ProPresenter slide changed before advancement.', 409);
+      const path = `/services/v2/series/${pcoId(selection.serviceTypeId)}/plans/${pcoId(selection.planId)}/live/${live.liveId}/go_to_next_item`;
+      await advance(path, stillArmed);
+      const confirmed = (await readLive(get, selection)).current;
+      if (confirmed?.id !== next.id || rel(confirmed, 'item')?.id !== expected.nextId ||
+          rel(confirmed, 'plan_time')?.id !== selection.timeId || !date(confirmed.attributes?.live_start_at)) {
+        throw fail('Planning Center did not confirm the expected cue. Check PCO Live before continuing.', 409);
+      }
+    }, { advanceLive: true }));
+    this.kick(0);
   }
   async browse(kind, body = {}) {
     return this.pco.read(async get => {

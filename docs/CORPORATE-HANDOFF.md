@@ -83,7 +83,7 @@ Video flags start unchecked and follow the PCO item ID through renaming/reorderi
 
 ## PCO Live implementation details
 
-`src/pco.mjs` owns credentials, OAuth, serialized reads, API version pinning (`2018-11-01`), response size/time limits, sanitized errors and rate pacing. Services requests are GET; only OAuth exchange/refresh uses its separate POST endpoint. Credentials never go to browser display state or source control.
+`src/pco.mjs` owns credentials, OAuth, serialized reads, API version pinning (`2018-11-01`), response size/time limits, sanitized errors and rate pacing. Normal Services sync uses GET. The explicitly armed slide feature can POST the Planning Center Live Next Item action. OAuth exchange and refresh use their own POST endpoint. Credentials never go to browser display state or source control.
 
 `src/pco-live.mjs` owns catalog reads, snapshot loading, normalization and server-side polling. Live is normally polled every two seconds. Full plan/time/item/assignment snapshots refresh about every ten seconds, subject to API latency/pacing. User operations pause the background scheduler and wait for its current read cycle.
 

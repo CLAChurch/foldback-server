@@ -12,6 +12,7 @@ import { LiveSync } from './pco-live.mjs';
 import { createPanelUpdater, createUpdateCheck } from './updates.mjs';
 import { ProPresenter, proPresenterAddress } from './propresenter.mjs';
 import { GrassValleyT2, t2Settings } from './grass-valley-t2.mjs';
+import { SlideCues } from './slide-cues.mjs';
 import { timerDiagnostics } from './timer-diagnostics.mjs';
 import { manualTakeover } from './manual-takeover.mjs';
 
@@ -53,10 +54,10 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   let expiryTimer;
   const status = () => ({ configured: Boolean(store.state.auth), serverTime: Date.now() });
   const display = () => displayState({ ...store.state, playback: grassValleyT2.playback() ?? propresenter.playback() });
-  const diagnostics = view => timerDiagnostics(view, {
+  const diagnostics = view => ({ ...timerDiagnostics(view, {
     t2: { name: 'Grass Valley T2', configured: grassValleyT2.settings(), reason: grassValleyT2.diagnostic() },
     propresenter: { name: 'ProPresenter', configured: propresenter.address(), reason: propresenter.diagnostic() },
-  });
+  }), slideAdvance: slides.info() });
   const diagnosticEvent = view => `event: diagnostics\ndata: ${JSON.stringify(diagnostics(view))}\n\n`;
   const adminState = (view = display()) => ({
     settings: store.state.settings, service: serviceOnStage(store.state), overrides: store.state.overrides,
@@ -73,7 +74,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
     system: { version: appVersion, appliance, outputs: physicalOutputs(), webUpdate: panelUpdater.status() },
     propresenter: store.state.propresenter ?? null,
     grassValleyT2: grassValleyT2.settings(),
-    integrations: { pco: 'Read-only plan selection and PCO Live synchronization', propresenter: 'Read-only presentation-layer video timing', grassValleyT2: 'Read-only AMP clip timing' },
+    integrations: { pco: 'Planning Center Live synchronization with opt-in slide advance', propresenter: 'Read-only presentation-layer video timing', grassValleyT2: 'Read-only AMP clip timing' },
   });
   const displayEvent = () => `event: displays\ndata: ${displayCount}\n\n`;
   const publishDisplays = () => {
@@ -109,6 +110,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const propresenter = new ProPresenter(store, { publish, fetchImpl: proPresenterFetch });
   const grassValleyT2 = new GrassValleyT2(store, { publish, connect: t2Connect });
   const live = new LiveSync(store, pco, { publish, ...(pcoNow ? { now: pcoNow } : {}), automatic: pcoAutomatic });
+  const slides = new SlideCues(store, propresenter, live, { publish, now: pcoNow });
   const json = (response, data, statusCode = 200, headers = {}) => {
     response.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
     response.end(JSON.stringify(data));
@@ -169,6 +171,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           try {
             await live.manual(async () => {
               requirePcoSelectionChange();
+              slides.disarm('Disarmed because the Planning Center connection changed.');
               await pco.callback(url.searchParams, binding, token => sessions.validToken(token), originOf(request));
               // A completed sign-in is distinct from proof that Services is accessible.
               await pco.verify();
@@ -261,7 +264,10 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         return await live.manual(async () => {
           if (pco.busy) fail(409, 'Another Planning Center request is in progress. Try again shortly.');
           const kind = path.slice('/api/pco/'.length);
-          if (['select', 'stop', 'save', 'test', 'disconnect', 'authorize'].includes(kind)) requirePcoSelectionChange();
+          if (['select', 'stop', 'save', 'test', 'disconnect', 'authorize'].includes(kind)) {
+            requirePcoSelectionChange();
+            slides.disarm('Disarmed while the Planning Center connection or gathering was being checked or changed.');
+          }
           if (['service-types', 'plans', 'times'].includes(kind)) return json(response, await live.browse(kind, body));
           if (path === '/api/pco/select') await live.select(body);
           else if (path === '/api/pco/stop') live.stop();
@@ -293,8 +299,13 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           return json(response, { ok: true }, 200, { 'Set-Cookie': cookie(sessions.create()) });
         } finally { hashing = false; }
       }
-      if (path === '/api/manual/start') {
+      if (path === '/api/slide-advance/arm') {
+        await slides.arm(body, () => sessions.valid(request));
+      } else if (path === '/api/slide-advance/disarm') {
+        slides.disarm();
+      } else if (path === '/api/manual/start') {
         manual.start(body);
+        slides.disarm('Disarmed because local control took over.');
       } else if (path === '/api/manual/move') {
         choice(body.direction, ['previous', 'next']);
         manual.move(body);
@@ -357,6 +368,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         const host = text(body.host, 15);
         if (host && !proPresenterAddress(host, body.port)) fail(400, 'Enter a private IPv4 address and a port from 1 to 65535.');
         store.update(state => { state.propresenter = host ? { host, port: body.port } : null; });
+        slides.disarm('Disarmed because the ProPresenter connection changed.');
       } else if (path === '/api/propresenter/test') {
         await propresenter.test();
         return json(response, { ok: true });
@@ -408,6 +420,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
             state.slideLinks[key] = { ...slide, address };
           });
         }
+        slides.disarm('Disarmed because a slide link changed.');
       } else if (path === '/api/propresenter/link' || path === '/api/grass-valley-t2/link') {
         const fromT2 = path === '/api/grass-valley-t2/link';
         const source = fromT2 ? 't2' : 'auto';
@@ -463,7 +476,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       json(response, { error: error.status ? error.message : 'Server error. Check the server log.' }, error.status || 500);
     }
   };
-  return { handler, store, code, live, propresenter, grassValleyT2, close: () => { live.close(); pco.close(); propresenter.close(); grassValleyT2.close(); clearTimeout(expiryTimer); clearInterval(heartbeat); for (const client of clients.keys()) client.end(); } };
+  return { handler, store, code, live, propresenter, grassValleyT2, slides, close: () => { slides.close(); live.close(); pco.close(); propresenter.close(); grassValleyT2.close(); clearTimeout(expiryTimer); clearInterval(heartbeat); for (const client of clients.keys()) client.end(); } };
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {

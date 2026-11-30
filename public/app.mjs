@@ -85,6 +85,12 @@ function renderAdmin() {
         <button id="manual-stop" type="button">Stop local service</button>
       </div>
     </section>
+    <section class="panel preflight" id="slide-advance" aria-labelledby="slide-advance-heading" hidden>
+      <h2 id="slide-advance-heading">Advance PCO Live from ProPresenter</h2>
+      <p class="hint" id="slide-advance-status" role="status"></p>
+      <button type="button" id="slide-advance-arm">Arm for this gathering</button>
+      <button type="button" id="slide-advance-disarm">Disarm</button>
+    </section>
     <dialog class="pro-picker" id="manual-handoff">
       <h2>Return to Planning Center Live</h2>
       <p id="manual-handoff-summary"></p>
@@ -95,7 +101,7 @@ function renderAdmin() {
     </dialog><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section></section>
     <section class="panel admin-settings-page" id="campus-settings" data-page hidden><form id="settings-form"><label>Campus name<input name="campus" required maxlength="60"></label><label>Foldback output<select name="output"><option value="direct">Direct HDMI or DisplayPort</option><option value="propresenter">ProPresenter routing</option></select></label><p class="hint">On the installed appliance, the TV starts automatically in direct mode. ProPresenter mode stops the local renderer and keeps the display URL available.</p><label>Resolve item person from<select name="personMode"><option value="scheduled-fallback">Scheduled person, then item note</option><option value="scheduled">Scheduled person only</option><option value="note">Item note only</option></select></label><label>Person item-note field<input name="personNote" maxlength="80" placeholder="Person"></label><label>Preferred network<select name="networkPreference"><option value="ethernet">Wired Ethernet</option><option value="wifi">Wi-Fi</option></select></label><p class="hint">On the installed server, use the local console and sudo nmtui to connect Ethernet or Wi-Fi. The preference here is saved for campus setup.</p><div class="timezone-field"><span>Campus clock</span><strong>BC Pacific · UTC−7 year-round</strong></div><button class="primary" type="submit">Save campus settings</button></form></section>
     <section class="panel admin-settings-page" id="connections" data-page hidden><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div id="propresenter-setup"></div><div id="t2-setup"></div><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel admin-settings-page" id="access" data-page hidden><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section>
-    <footer>Campus Foldback <span>Read-only PCO sync · Advance items in PCO Live</span></footer></main></div>`;
+    <footer>Campus Foldback <span>Planning Center Live sync</span></footer></main></div>`;
   document.querySelector('#access').insertAdjacentHTML('beforebegin', `
     <section class="panel admin-settings-page" id="updates" data-page hidden>
       <p class="hint">Installed version <strong id="installed-version"></strong></p>
@@ -455,6 +461,18 @@ function renderAdmin() {
       }
     });
   });
+  for (const operation of ['arm', 'disarm']) {
+    const button = document.querySelector('#slide-advance-' + operation);
+    button.onclick = async () => {
+      await action(button, async () => {
+        const service = data.service;
+        if (operation === 'arm' && !confirm('Allow a linked ProPresenter slide to advance the selected Planning Center Live gathering?')) return;
+        data = await api('/api/slide-advance/' + operation, { serviceId: service?.id, timeId: service?.timeId });
+        updateService();
+      });
+      showTimerDiagnostics(data.timerDiagnostics);
+    };
+  }
   const manualDialog = document.querySelector('#manual-handoff');
   let handoff;
   const runManual = (id, operation) => {
@@ -531,6 +549,15 @@ function showTimerDiagnostics(details) {
   document.querySelector('#diagnostic-source').textContent = details?.source ?? 'Unavailable';
   document.querySelector('#diagnostic-detail').textContent = details?.detail || '—';
   const variance = details?.finishVariance;
+  const advance = details?.slideAdvance;
+  document.querySelector('#slide-advance').hidden = data.service?.source !== 'pco';
+  document.querySelector('#slide-advance-status').textContent = advance?.pending
+    ? 'Waiting for Planning Center to confirm the cue.'
+    : advance?.message || 'Off. Arm this only when the slide operator will advance Planning Center Live.';
+  const arm = document.querySelector('#slide-advance-arm');
+  arm.hidden = Boolean(advance?.armed);
+  arm.disabled = !advance?.ready || advance.pending;
+  document.querySelector('#slide-advance-disarm').hidden = !advance?.armed;
   document.querySelector('#diagnostic-finish').textContent = !Number.isFinite(variance) ? '—'
     : variance === 0 ? 'Projected on time'
       : `Projected ${durationText(Math.abs(variance))} ${variance > 0 ? 'late' : 'early'}`;

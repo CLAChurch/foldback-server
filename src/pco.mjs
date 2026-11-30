@@ -81,11 +81,13 @@ export class PlanningCenter {
       if (state.service?.source === 'pco') { state.service.connected = false; state.service.syncMessage = 'Planning Center disconnected.'; }
     });
   }
-  async request(path, { config, method = 'GET', body, authorization, allowMissing = false, signal } = {}) {
+  async request(path, { config, method = 'GET', body, authorization, allowMissing = false, allowEmpty = false, beforeSend, signal } = {}) {
     try {
       if (this.closed) throw problem('Planning Center connection is closed.', 409);
       if (this.now() < this.retryAt) throw Object.assign(problem('Planning Center is rate limiting requests. Waiting before retrying.', 429), { retryAfterMs: this.retryAt - this.now() });
       if (this.now() < this.nextRequestAt) await delay(this.nextRequestAt - this.now(), undefined, { signal: this.abort.signal });
+      if (signal?.aborted) throw problem('Planning Center synchronization took too long. Retrying a fresh snapshot.', 502);
+      if (beforeSend && !beforeSend()) throw problem('The slide cue or armed gathering changed before advancement.', 409);
       const response = await this.fetch(BASE + path, {
         method, redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(10000), this.abort.signal, ...(signal ? [signal] : [])]),
         headers: {
@@ -121,34 +123,42 @@ export class PlanningCenter {
         if (response.status === 404) throw problem('The selected Planning Center resource is unavailable. Check the selection and account permissions.', 404);
         throw problem('Planning Center could not complete the request. Try again later.', 502);
       }
+      if (allowEmpty && response.status === 204) return null;
       let size = 0;
       const chunks = [];
-      for await (const chunk of response.body) {
+      for await (const chunk of response.body ?? []) {
         size += chunk.length;
         if (size > 1048576) throw problem('Planning Center returned an unexpectedly large response.', 502);
         chunks.push(chunk);
       }
       if (this.closed) throw problem('Planning Center connection is closed.', 409);
-      return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      return allowEmpty && size === 0 ? null : JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch (error) {
       if (error.status) throw error;
       // Upstream bodies and exceptions can contain credentials. Never pass them to logs or clients.
       throw problem('Could not reach Planning Center. Check the server’s internet connection and try again.', 502);
     }
   }
-  // One serialized read transaction shares authentication and any rotated token.
-  async read(operation) {
+  // Each transaction shares authentication and any rotated token.
+  async read(operation, { advanceLive = false } = {}) {
     return this.exclusive(async () => {
       const config = structuredClone(this.store.state.pco);
       if (!config) throw problem('Save a Planning Center connection first.');
       const authorization = await this.authorization(config);
       const signal = AbortSignal.timeout(30000);
-      return operation(async (path, options = {}) => {
+      const get = async (path, options = {}) => {
         if (signal.aborted) throw problem('Planning Center synchronization took too long. Retrying a fresh snapshot.', 502);
         const url = new URL(path, BASE);
         if (url.origin !== BASE || url.username || url.password || url.hash || !url.pathname.startsWith('/services/v2/')) throw problem('Invalid Planning Center resource URL.', 502);
         return this.request(url.pathname + url.search, { config, authorization, allowMissing: options.allowMissing === true, signal });
-      });
+      };
+      const advance = advanceLive ? (path, beforeSend) => {
+        if (!/^\/services\/v2\/series\/\d{1,20}\/plans\/\d{1,20}\/live\/\d{1,20}\/go_to_next_item$/.test(path)) {
+          throw problem('Invalid Planning Center Live advance URL.', 502);
+        }
+        return this.request(path, { config, authorization, method: 'POST', allowEmpty: true, beforeSend, signal });
+      } : undefined;
+      return operation(get, advance);
     });
   }
   tokenResult(result) {

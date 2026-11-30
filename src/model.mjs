@@ -45,10 +45,22 @@ export function personFor(item, settings) {
   return item.scheduledPerson || note;
 }
 
-export function serviceOnStage({ service, manualTakeover }) {
-  if (!manualTakeover || service?.source !== 'pco') return service;
-  return { ...manualTakeover.service, connected: service.connected,
+export function slideCueKey(service, link) {
+  return service?.status === 'live' && link && service.liveStart
+    ? JSON.stringify([service.id, service.timeId, service.currentItemId, service.activeItemTimeId,
+      service.liveStart, link.address, link.presentationId, link.slideId]) : null;
+}
+
+export function serviceOnStage({ service, manualTakeover, slideStart, slideLinks, propresenter }) {
+  if (service?.source !== 'pco') return service;
+  if (manualTakeover) return { ...manualTakeover.service, connected: service.connected,
     lastSuccessAt: service.lastSuccessAt, syncMessage: service.syncMessage };
+  const link = slideLinks?.[overrideKey(service.id, service.currentItemId)];
+  if (slideStart?.key && slideStart.key === slideCueKey(service, link) &&
+      link.address === `http://${propresenter?.host}:${propresenter?.port}`) {
+    return { ...service, liveStart: slideStart.at, slideTriggered: true };
+  }
+  return service;
 }
 
 export function pcoFresh(service, now) {

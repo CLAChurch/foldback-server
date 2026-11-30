@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.5 — ProPresenter cues and PCO Live
+
+- Start the current item’s local timer on its linked ProPresenter slide.
+- Optionally arm one-step advancement when a new linked slide matches the confirmed next item in the selected PCO Live gathering.
+
 ## 0.5.4 — ProPresenter slide links
 
 - Link the active ProPresenter presentation-layer slide to a running-order item for later cue-based timing.

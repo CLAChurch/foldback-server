@@ -1,6 +1,6 @@
 # Planning Center Live synchronization
 
-Version 0.4.0 implements read-only Services synchronization. Automated checks and browser tests use invented API records. A real church-account validation is still required before operational use.
+Normal Services synchronization is read-only. v0.5.5 adds an explicitly armed Next Item action from a mapped ProPresenter slide. Automated checks and browser tests use invented API records. A real church-account validation is still required before operational use.
 
 ## Connect and choose the gathering
 

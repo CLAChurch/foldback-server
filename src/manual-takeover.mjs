@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { clocks, displayState, pcoFresh } from './model.mjs';
+import { clocks, displayState, pcoFresh, serviceOnStage } from './model.mjs';
 
 const conflict = message => { throw Object.assign(new Error(message), { status: 409 }); };
 const setCue = (service, item, start, status, statusMessage = '') => {
@@ -18,7 +18,7 @@ export function manualTakeover(store, now = Date.now) {
   function preview() {
     const { service } = store.state;
     if (!pcoFresh(service, now())) conflict('Wait for Planning Center to reconnect before returning to Live.');
-    const timing = clocks(displayState({ ...store.state, playback: null, manualTakeover: null }));
+    const timing = clocks(displayState({ ...store.state, playback: null, manualTakeover: null, slideStart: null }));
     if (!timing && !(service.status === 'complete' || (service.status === 'waiting' && !service.currentItemId))) {
       conflict('Planning Center has no usable cue for this gathering yet.');
     }
@@ -35,12 +35,14 @@ export function manualTakeover(store, now = Date.now) {
           service.status === 'complete' || !service.items.length) conflict('Select an active Planning Center gathering with a cached running order.');
       if (pcoFresh(service, now())) conflict('Planning Center Live is connected. Advance the service there.');
       store.update(state => {
-        const cached = structuredClone(service);
+        const cached = structuredClone(serviceOnStage(state));
+        delete cached.slideTriggered;
         cached.localControl = true;
         const item = cached.items.find(item => item.id === cached.currentItemId);
         if (item) setCue(cached, item, cached.liveStart ?? new Date().toISOString(), 'live');
         else setCue(cached, null, null, 'waiting', 'Start the first item from the producer panel.');
         state.manualTakeover = { service: cached, revision: randomUUID() };
+        state.slideStart = null;
         state.playback = null;
       });
     },

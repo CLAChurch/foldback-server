@@ -1,13 +1,13 @@
 # Foldback Server roadmap
 
-v0.5.0 is the current published development preview. It includes stage messages, Planning Center pre-service items, the ProPresenter playlist picker, Grass Valley T2 timing, and browser updates. The v0.5.1 source milestone adds preflight and the pre-service countdown. Push incremental changes to GitHub as development progresses. The next packaged release target is **v0.6.0**, the last alpha with the beta features integrated. The first beta targets reliable operation through a full gathering on campus hardware.
+v0.5.0 is the current published development preview. It includes stage messages, Planning Center pre-service items, the ProPresenter playlist picker, Grass Valley T2 timing, and browser updates. Source milestones v0.5.1 through v0.5.5 add preflight, local takeover, timing diagnostics, slide links, and opt-in slide advancement. Push incremental changes to GitHub as development progresses. The next packaged release target is **v0.6.0**, the last alpha with the beta features integrated. The first beta targets reliable operation through a full gathering on campus hardware.
 
 ## First beta priorities
 
 1. **Pre-service check and countdown (implemented in v0.5.1).** Show the selected plan and gathering time, when Planning Center last synced, which ProPresenter or T2 video items still need links, and whether a stage display is connected. Use the existing countdown area while waiting to show when the first included pre-service cue should start. For a 10:00 gathering with a five-minute pre-service opener, the clock reaches zero at 9:55. Respect the selected service time and its exclusions. Use the scheduled service start when there is no included pre-service cue.
 2. **Local manual takeover (implemented in v0.5.2).** Let an authenticated producer move through the cached running order when PCO Live is unavailable. Clearly indicate local control. When PCO reconnects, preview its current item and timer before the producer explicitly hands control back. Keep the local operation read-only toward Planning Center.
 3. **Timer source and diagnostics (implemented in v0.5.3).** In the producer panel, show whether the timer follows PCO Live, linked ProPresenter playback, linked Grass Valley T2 playback, local manual timing, or the running-order estimate. Explain fallbacks with specific reasons such as a different clip, a stale PCO update, or a player timeout. Show projected variance in the producer view, for example “Projected 3 minutes late,” using the existing scheduled and projected finish times.
-4. **Planning Center Live and slide-triggered timing (links implemented in v0.5.4).** Use the Planning Center Live start by default. For an item that needs a precise start, let the producer link a specific ProPresenter slide and use its first activation during that item as the local timer start. Planning Center Live still selects the current item. Ignore slides outside the current item, keep the original start through repeated slide updates, and use the running-order estimate when the slide signal is unavailable. Keep linked video playback timing available independently.
+4. **Planning Center Live and slide-triggered timing (links in v0.5.4, timing and advance in v0.5.5).** Use the Planning Center Live start by default. For an item that needs a precise start, let the producer link a specific ProPresenter slide and use its first activation during that item as the local timer start. Planning Center Live still selects the current item. Ignore slides outside the current item, keep the original start through repeated slide updates, and use the running-order estimate when the slide signal is unavailable. Keep linked video playback timing available independently.
    - **Opt-in PCO Live advance from ProPresenter.** For a service run without a dedicated producer, allow the operator to arm slide-driven advancement for the selected gathering. With verified Live control permission and fresh PCO state, send one Next Item action when a newly activated slide matches the exact next PCO item for that gathering. Confirm the result through PCO Live. A duplicate, replayed, or out-of-order cue must not advance the order. Reconcile manual advances, stale state, and uncertain command results before accepting another cue. Pilot this mode on a test gathering. [Planning Center Live API](https://api.planningcenteronline.com/docs/apps/services/versions/2018-11-01/vertices/live)
 
 ## Follow-up priorities
@@ -16,7 +16,7 @@ v0.5.0 is the current published development preview. It includes stage messages,
 - **In-service update protection.** Keep update checks available. Require an explicit maintenance override to install while a gathering is live.
 - **Schedule recovery adjustments.** Evaluate whether producers need to adjust an upcoming item after trying the projected-variance cue in the pilot. Keep any adjustment producer-controlled. Defer automatic redistribution across the remaining items.
 
-Planning Center Live remains the source of truth for the current item. PCO writes in the slide advance plan are limited to explicit, opt-in service advancement. Remote macros, chat, gear tracking, and streaming dashboards stay outside the beta scope.
+Planning Center Live remains the source of truth for the current item. PCO writes in the slide advance feature are limited to explicit, opt-in service advancement. Remote macros, chat, gear tracking, and streaming dashboards stay outside the beta scope.
 
 The pre-service cue, slide-specific timing, and schedule-recovery ideas were reviewed against MxU's releases. [Pre-service countdown](https://feedback.getmxu.com/feedback/p/countdown-to-service-timer---add-option-to-countdown-to-pre) · [Slide-specific timing](https://feedback.getmxu.com/updates/week-of-10-26-26) · [Schedule recovery](https://feedback.getmxu.com/updates/week-of-11-23-26)
 
@@ -34,7 +34,7 @@ Implemented in 0.4.0: service-type/plan/service-time selection, persisted campus
 4. Advance, skip, backtrack, retake and reorder/edit later items in PCO. Confirm the original active start and video override/context remain correct.
 5. Close/log out of the panel, disconnect Internet, restart mid-item and complete a service. Verify the independent TV recovers the right selected gathering and start.
 
-Follow [PCO-LIVE.md](PCO-LIVE.md) for details and account-backed acceptance checks. Planning Center Live handles normal service advances. Foldback reads PCO Services.
+Follow [PCO-LIVE.md](PCO-LIVE.md) for details and account-backed acceptance checks. Planning Center Live handles normal service advances. See the slide feature for the optional advance command.
 
 ## ProPresenter
 

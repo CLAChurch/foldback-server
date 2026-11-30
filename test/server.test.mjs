@@ -715,3 +715,121 @@ test('links a stable active ProPresenter slide to an item without changing its t
   assert.equal(saved.presentationId, presentation);
   assert.deepEqual((await post('propresenter/slide/unlink', item)).body.slideLinks, {});
 });
+
+
+test('slide timing stays local by default and armed advancement requires the confirmed PCO next cue', async t => {
+  const fixture = new PcoFixture();
+  fixture.now = Date.now();
+  fixture.advance('301', fixture.now - 20000);
+  const presentation = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5a';
+  const ids = ['1c43092a-b254-45f0-8f8a-9a8fee26f4d0', '1c43092a-b254-45f0-8f8a-9a8fee26f4d1',
+    '1c43092a-b254-45f0-8f8a-9a8fee26f4d2', '1c43092a-b254-45f0-8f8a-9a8fee26f4d3'];
+  let index = 0;
+  let commandCount = 0;
+  let permission = true;
+  let failPost = false;
+  let remoteNext = '302';
+  const ref = id => ({ data: id ? { type: 'ItemTime', id } : null });
+  fixture.handlers.set('/services/v2/service_types/10/plans/20/live', () => Response.json({
+    data: { type: 'Live', id: '40', attributes: { can_control: permission },
+      relationships: { current_item_time: ref(fixture.current), next_item_time: ref(remoteNext) } },
+    included: fixture.itemTimes.filter(item => [fixture.current, remoteNext].includes(item.id)),
+  }));
+  const { send, auth, app } = await setup(t, {
+    pcoNow: () => fixture.now, pcoAutomatic: false,
+    pcoFetch: async (url, options) => {
+      if (options.method === 'GET') return fixture.fetch(url, options);
+      assert.equal(options.method, 'POST');
+      assert.equal(new URL(url).pathname, '/services/v2/series/10/plans/20/live/40/go_to_next_item');
+      commandCount++;
+      if (failPost) throw new Error('simulated lost response');
+      fixture.advance(remoteNext, fixture.now);
+      remoteNext = '303';
+      return new Response(null, { status: 204 });
+    },
+    proPresenterFetch: async (url, options) => {
+      assert.equal(options.method, 'GET');
+      const path = new URL(url).pathname;
+      if (path === '/v1/presentation/slide_index') return Response.json({ presentation_index: {
+        presentation_id: { uuid: presentation, name: 'Service' }, index,
+      } });
+      assert.equal(path, '/v1/status/slide');
+      return Response.json({ current: { uuid: ids[index], text: 'Cue ' + index } });
+    },
+  });
+  clearInterval(app.slides.timer);
+  const cookie = await auth();
+  const post = (path, body) => send('/api/' + path, body, cookie);
+  await post('pco/save', {method:'pat', clientId:'test-id', clientSecret:'test-secret', contactEmail:'fixture@example.org'});
+  await post('pco/test', {});
+  const service = (await post('pco/select', SELECTION)).body.service;
+  const selection = { serviceId: service.id, timeId: service.timeId };
+  await post('propresenter/settings', { host: '172.16.50.30', port: 50001 });
+  const addLink = async (itemId, slideIndex) => {
+    index = slideIndex;
+    assert.equal((await post('propresenter/slide/link', { ...selection, itemId })).status, 200);
+  };
+  await addLink('1', 1);
+  await addLink('2', 2);
+  await addLink('3', 3);
+  index = 0;
+  await app.slides.poll();
+  index = 1;
+  await app.slides.poll();
+  const first = (await send('/api/display')).body.service;
+  assert.equal(first.slideTriggered, true);
+  assert.notEqual(first.liveStart, service.liveStart);
+  index = 2;
+  await app.slides.poll();
+  assert.equal(commandCount, 0);
+  assert.equal((await send('/api/slide-advance/arm', selection)).status, 401);
+  assert.equal((await post('slide-advance/arm', selection)).status, 200);
+  await app.slides.poll(); // The slide that was already active when armed cannot advance.
+  index = 3;
+  await app.slides.poll(); // A later item cannot skip the exact next cue.
+  assert.equal(commandCount, 0);
+  index = 2;
+  await app.slides.poll();
+  await app.slides.poll();
+  assert.equal(commandCount, 1);
+  await app.live.poll();
+  assert.equal((await send('/api/display')).body.service.currentItemId, '2');
+  assert.equal(app.slides.info().armed, true);
+
+  permission = false;
+  index = 3;
+  await app.slides.poll();
+  assert.equal(commandCount, 1);
+  assert.equal(app.slides.info().armed, false);
+  assert.match(app.slides.info().message, /does not currently have Live control/);
+  permission = true;
+  index = 2;
+  await post('slide-advance/arm', selection);
+  remoteNext = '313'; // Same plan item in the later gathering.
+  index = 3;
+  await app.slides.poll();
+  assert.equal(commandCount, 1);
+  assert.equal(app.slides.info().armed, false);
+
+  remoteNext = '303';
+  index = 2;
+  assert.equal((await post('slide-advance/arm', selection)).status, 200);
+  fixture.advance('304', fixture.now); // A manual advance wins before fresh verification.
+  index = 3;
+  await app.slides.poll();
+  assert.equal(commandCount, 1);
+  assert.equal(app.slides.info().armed, false);
+  fixture.advance('302', fixture.now);
+  await app.live.poll();
+
+  remoteNext = '303';
+  index = 2;
+  await post('slide-advance/arm', selection);
+  failPost = true;
+  index = 3;
+  await app.slides.poll();
+  await app.slides.poll();
+  assert.equal(commandCount, 2);
+  assert.equal(app.slides.info().armed, false);
+  assert.equal(fixture.current, '302');
+});

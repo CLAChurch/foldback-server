@@ -115,7 +115,7 @@ See [Planning Center's authentication guidance](https://api.planningcenteronline
 
 1. Connect your church in **Connections** and choose **Test connection**. OAuth uses the Services scope; each self-hosted installation supplies its own app registration. An internal single-church integration can use a personal token.
 2. In **Choose a service to follow**, select the service type, plan and **specific service time**, then choose **Follow PCO Live**. Recent/upcoming plans are listed by default; optionally include the past year. Rehearsals and other times are not service choices.
-3. Advance items, skip, backtrack and edit the running order **in Planning Center**. This app makes only GET requests to Services; it does not take control of Live. **Stop following** stops local synchronization without changing PCO and allows switching to the sample.
+3. Advance items, skip, backtrack and edit the running order **in Planning Center**. Normal synchronization reads Services. An explicitly armed slide advance can send a Next Item command. **Stop following** stops local synchronization without changing PCO and allows switching to the sample.
 
 Live is polled about every two seconds; running-order, time and assignment snapshots refresh about every ten seconds. Timing uses the selected service's ItemTime length and original `live_start_at`. Scheduled pre-service items appear before in-service items. Headers, post-service items and items excluded from that service time are omitted. Edits and reorders preserve the active start and video flags; a genuine retake uses PCO's new start. Missing starts are never invented.
 
@@ -130,6 +130,16 @@ The implementation is covered by invented API fixtures and browser checks. Actua
 Open **Service preview → Pre-service check** to confirm the selected gathering, first cue time, last successful Planning Center sync, stage display connections, and video items that still need a link. Open or reload `/display` on each stage screen to see it listed as connected.
 
 While waiting for the selected gathering, the stage display and preview count down to the first included pre-service cue. It is scheduled before the service start by the total included pre-service duration. If the gathering has no included pre-service cues, the timer uses the scheduled service start. The timer holds at zero until PCO Live supplies the current item and its start.
+
+## Local takeover and timer diagnostics
+
+When PCO Live is unavailable, open **Local takeover** in Service preview and take control of the cached order. Use **Previous item** or **Next item** from the producer panel. When Planning Center reconnects, preview the current PCO item and timer before returning to Live. **Timer diagnostics** identifies the timer source, shows playback fallback reasons, and reports projected finish variance.
+
+## Link ProPresenter slides
+
+Put the intended slide on ProPresenter's presentation layer, then select **Link active slide** on the corresponding running-order item. A subsequent activation of that slide during its PCO item starts Foldback's local timer. Planning Center continues to supply the active item and the default start before a linked slide is observed.
+
+To use ProPresenter cues to advance PCO Live, open a live gathering, put a slide on the presentation layer, and use **Advance PCO Live from ProPresenter → Arm for this gathering**. A newly activated slide can advance the exact next included item only after Foldback checks the selected gathering, the current and next PCO cues, and Live control permission. Use **Disarm** before switching back to a producer calling the order in Planning Center. Foldback disarms if the advance cannot be confirmed. This flow uses simulated PCO and ProPresenter responses in tests. Verify it on a test gathering at the campus before use.
 
 ## Connect ProPresenter video timing
 
