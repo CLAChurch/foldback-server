@@ -107,7 +107,9 @@ Review package changes and reboot when required. The image disables automatic pa
 
    ```sh
    release_dir="$PWD/artifacts/iso-release-v$version"
-   python3 appliance/test-vm.py "$build_dir/foldback-server-$version-debian13-amd64.iso" --version "$version"
+   python3 appliance/test-vm.py "$build_dir/foldback-server-$version-debian13-amd64.iso" --version "$version" \
+     --secure-boot-code /usr/share/OVMF/OVMF_CODE_4M.ms.fd \
+     --secure-boot-vars /usr/share/OVMF/OVMF_VARS_4M.ms.fd
    python3 tools/prepare-iso-release.py "$build_dir" \
      --validation artifacts/release --version "$version" --output "$release_dir"
    (cd "$release_dir" && sha256sum --check ISO-SHA256SUMS)

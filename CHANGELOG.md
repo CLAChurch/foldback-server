@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1 — Secure Boot and Planning Center folders
+
+- Group the producer’s Planning Center service-type picker by the folder hierarchy from Services.
+- Use Debian’s signed shim, GRUB and kernel for Secure Boot on the x86-64 USB installer and new disk installations. Keep legacy BIOS boot available.
+
 ## 0.6.0 — Final alpha installer and app update
 
 - Package pre-service checks, local takeover, timer diagnostics, slide links, armed PCO Live advancement, update protection, and rehearsal preview in one appliance release.

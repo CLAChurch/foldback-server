@@ -49,7 +49,30 @@ export function createServicePicker(element, { request, changed, toast }) {
     if (!form) return;
     const { serviceTypeId: types, planId: plans, timeId: times } = form.elements;
     const fill = (select, choices, placeholder, wanted = '') => {
-      select.replaceChildren(new Option(placeholder, ''), ...choices.map(choice => new Option(choice.name, choice.id)));
+      const ungrouped = [];
+      const folders = new Map();
+      for (const choice of choices) {
+        const option = new Option(choice.name, choice.id);
+        if (select !== types || !choice.folderPath?.length) {
+          ungrouped.push(option);
+          continue;
+        }
+        if (!folders.has(choice.folderId)) {
+          const group = document.createElement('optgroup');
+          group.label = choice.folderPath.join(' / ');
+          folders.set(choice.folderId, group);
+        }
+        folders.get(choice.folderId).append(option);
+      }
+      const groups = [...folders.values()].sort((a, b) => a.label.localeCompare(b.label));
+      if (groups.length && ungrouped.length) {
+        const group = document.createElement('optgroup');
+        group.label = 'Other service types';
+        group.append(...ungrouped);
+        groups.push(group);
+        ungrouped.length = 0;
+      }
+      select.replaceChildren(new Option(placeholder, ''), ...groups, ...ungrouped);
       if (choices.some(choice => choice.id === wanted)) select.value = wanted;
       else if (choices.length === 1) select.value = choices[0].id;
     };
@@ -79,7 +102,7 @@ export function createServicePicker(element, { request, changed, toast }) {
       const result = await request('/api/pco/service-types', {});
       if (!valid()) return;
       const selected = data.pcoLive?.selection;
-      fill(types, result.choices, 'Choose a service type', selected?.serviceTypeId || data.settings.serviceTypeId);
+      fill(types, result.choices, result.choices.length ? 'Choose a service type' : 'No service types available', selected?.serviceTypeId || data.settings.serviceTypeId);
       await loadPlans(selected?.planId, selected?.timeId);
     });
     types.onchange = () => run(() => loadPlans());

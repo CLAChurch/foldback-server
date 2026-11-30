@@ -249,6 +249,32 @@ test('catalogs paginate service types and exclude rehearsal/other plan times', a
   const query=new URL(fixture.calls.at(-1).url).searchParams;assert.equal(query.get('filter'),'after');assert.ok(query.has('after'));
 });
 
+test('service types use full Planning Center folder paths and stay selectable when folders are restricted', async t => {
+  const { fixture, sync } = await setup(t);
+  const parent = id => ({ parent: { data: id ? { type: 'Folder', id } : null } });
+  const folder = (id, name, parentId) => ({ type: 'Folder', id, attributes: { name }, relationships: parent(parentId) });
+  const service = (id, name, parentId) => ({ type: 'ServiceType', id, attributes: { name }, relationships: parent(parentId) });
+  const catalog = [
+    service('10', 'Sunday', '101'), service('11', 'Sunday', '200'), service('12', 'Events', null),
+    service('13', 'Youth', '300'), service('14', 'Midweek', '400'),
+  ];
+  fixture.handlers.set('/services/v2/service_types', () => Response.json({ data: catalog }));
+  fixture.handlers.set('/services/v2/folders', url => Response.json(url.searchParams.has('offset')
+    ? { data: [folder('200', 'East Campus'), folder('400', 'Cyclic', '400')] }
+    : { data: [folder('100', 'West Campus')], links: { next: '/services/v2/folders?offset=100' } }));
+  fixture.handlers.set('/services/v2/folders/101', () => Response.json({ data: folder('101', 'Worship', '100') }));
+  fixture.handlers.set('/services/v2/folders/300', () => new Response(null, { status: 403 }));
+  const flat = catalog.map(({id, attributes: {name}}) => ({id, name}));
+  assert.deepEqual((await sync.browse('service-types')).choices, [
+    { ...flat[0], folderId: '101', folderPath: ['West Campus', 'Worship'] },
+    { ...flat[1], folderId: '200', folderPath: ['East Campus'] },
+    ...flat.slice(2),
+  ]);
+  fixture.handlers.set('/services/v2/folders', () => new Response(null, { status: 403 }));
+  assert.deepEqual((await sync.browse('service-types')).choices, flat);
+  assert.ok(fixture.calls.every(call => call.options.method === 'GET'));
+});
+
 test('closing during an in-flight fetch aborts it and prevents late state writes', async t => {
   const { fixture, store, sync, pco, directory } = await setup(t);
   let reached;const called=new Promise(resolve=>{reached=resolve;});

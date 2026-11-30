@@ -10,7 +10,7 @@ src=${FOLDBACK_SOURCE:-/source}
 out=${FOLDBACK_OUTPUT:-/out}
 version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$src/package.json")
 prefix="foldback-server-$version"
-work=/var/tmp/foldback-live
+work=${FOLDBACK_WORK:-/var/tmp/foldback-live}
 mkdir -p "$out" "$work"
 apt-get update
 apt-get install -y --no-install-recommends live-build debootstrap xorriso isolinux syslinux-common syslinux-utils grub-pc-bin grub-efi-amd64-bin mtools dosfstools squashfs-tools rsync python3 ca-certificates
@@ -18,7 +18,7 @@ cd "$work"
 if [ ! -f config/common ]; then
   lb config --mode debian --distribution trixie --architecture amd64 \
     --archive-areas main --binary-image iso-hybrid --debian-installer none \
-    --bootloaders 'syslinux grub-efi' --uefi-secure-boot disable \
+    --bootloaders 'syslinux grub-efi' --uefi-secure-boot enable \
     --apt-recommends false --apt-secure true --firmware-chroot false --firmware-binary false \
     --security true --updates true --source true --source-images tar \
     --chroot-squashfs-compression-type gzip --chroot-squashfs-compression-level 3 \

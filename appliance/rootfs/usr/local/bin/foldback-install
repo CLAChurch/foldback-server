@@ -96,7 +96,11 @@ def install(disk, password, source):
         run('chroot', str(target), 'chpasswd', input='campus-admin:' + password + '\n')
         run('chroot', str(target), 'passwd', '--lock', 'root')
         run('chroot', str(target), 'grub-install', '--target=i386-pc', '--recheck', device)
-        run('chroot', str(target), 'grub-install', '--target=x86_64-efi', '--efi-directory=/boot/efi', '--bootloader-id=Foldback', '--removable', '--no-nvram')
+        run('chroot', str(target), 'grub-install', '--target=x86_64-efi', '--efi-directory=/boot/efi',
+            '--bootloader-id=debian', '--uefi-secure-boot', '--force-extra-removable', '--no-nvram')
+        for loader in ('BOOTX64.EFI', 'grubx64.efi'):
+            if not (target / 'boot/efi/EFI/BOOT' / loader).is_file():
+                raise RuntimeError(f'Secure Boot loader is missing: {loader}')
         run('chroot', str(target), 'update-grub')
         run('sync')
     finally:

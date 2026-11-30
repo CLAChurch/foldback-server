@@ -106,7 +106,7 @@ ProPresenter playback telemetry and Grass Valley T2 AMP timing are implemented. 
 
 The candidate ProPresenter stage route is a web-page fill pointing at the campus `/display` URL. Actual second-foldback routing, embedded browser behavior, certificate trust and event-stream support need testing on current Mac and Windows installations. Direct TV mode must work when ProPresenter is closed.
 
-Graham installed the campus appliance from a Foldback USB ISO and confirmed stage output on a directly connected monitor. The campus ISO version is unknown. Additional HP/Lenovo hardware, HDMI/DisplayPort connector coverage, Wi-Fi, reconnection, stage readability, and full-service reliability remain open. Secure Boot is unsupported by the unsigned derivative ISO. Hardware requiring proprietary firmware is not included in this Debian-main-only build.
+Graham installed the campus appliance from a Foldback USB ISO and confirmed stage output on a directly connected monitor. The campus ISO version is unknown. Additional HP/Lenovo hardware, HDMI/DisplayPort connector coverage, Wi-Fi, reconnection, stage readability, and full-service reliability remain open. The v0.6.1 installer uses Debian’s signed UEFI boot chain. Earlier ISOs and installed bootloaders require Secure Boot to be disabled. Hardware requiring proprietary firmware is outside this Debian-main-only build.
 
 ## Source map
 

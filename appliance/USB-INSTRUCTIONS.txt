@@ -10,7 +10,8 @@ Verify the ISO against its release checksums (ISO-SHA256SUMS for the
 published installer assets, or SHA256SUMS from a fresh full-image build). Write the ISO as a disk image to an 8 GB or
 larger USB using an image writer's raw/DD mode, not by copying the ISO file.
 Boot an x86-64 Intel/AMD mini PC from that USB. This build supports legacy BIOS
-and UEFI without Secure Boot. Recommended: 4 GB RAM, 16 GB internal storage,
+and UEFI with Secure Boot. The firmware must trust the Microsoft third-party
+UEFI CA used by Debian’s shim. Recommended: 4 GB RAM, 16 GB internal storage,
 wired Ethernet, and an integrated Intel/AMD GPU. Installation is offline.
 
 The server has no full desktop. A minimal X/Chromium kiosk is included for
@@ -43,8 +44,8 @@ hostname and server IP to campus DNS or the producer device's hosts file.
 
 Enter the pairing code, choose a control-panel password, then configure campus
 name and output. Connect Planning Center, or choose Connect later and load the
-sample service. Use Choose a service to follow to select a real plan and
-specific service time, then advance items in PCO Live. Credential entry
+sample service. Use Choose a service to follow to pick a service type by
+Planning Center folder, a plan and a time. Then advance items in PCO Live. Credential entry
 requires trusted HTTPS from a LAN browser.
 Each church supplies its own OAuth application details; a personal token is
 available for an internal integration within a single church organization.

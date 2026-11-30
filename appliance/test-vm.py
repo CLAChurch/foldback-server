@@ -92,7 +92,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('iso', type=Path)
     parser.add_argument('--version', help='Expected Foldback application version')
+    parser.add_argument('--secure-boot-code', type=Path, help='Secure Boot-capable OVMF code image')
+    parser.add_argument('--secure-boot-vars', type=Path, help='Matching OVMF variables with Microsoft keys enrolled')
     args = parser.parse_args()
+    if bool(args.secure_boot_code) != bool(args.secure_boot_vars):
+        parser.error('Supply both Secure Boot firmware files together')
     iso = args.iso.resolve()
     if not iso.is_file() or iso.suffix != '.iso': raise RuntimeError('An existing ISO file is required')
     qemu_dir = Path(os.environ['QEMU_DIR'])
@@ -130,20 +134,31 @@ def main():
             '-netdev', 'user,id=net0,restrict=on,hostfwd=tcp:127.0.0.1:43210-:3210', '-device', 'virtio-net-pci,netdev=net0',
             '-drive', f'file={disk},if=none,id=target,format=qcow2', '-device', f'virtio-blk-pci,drive=target,serial={SERIAL},bootindex=1',
             '-virtfs', f'local,path={proof},mount_tag=proof,security_model=none']
+
+    def uefi(label, secure=False):
+        variables = work/f'{label}-vars.fd'
+        code = args.secure_boot_code if secure else qemu_dir/'share/qemu/edk2-x86_64-code.fd'
+        shutil.copyfile(args.secure_boot_vars if secure else qemu_dir/'share/qemu/edk2-i386-vars.fd', variables)
+        machine = ['-machine', 'q35,smm=on', '-global', 'driver=cfi.pflash01,property=secure,value=on'] if secure else ['-machine', 'q35']
+        return machine + ['-drive', f'if=pflash,format=raw,readonly=on,file={code}', '-drive', f'if=pflash,format=raw,file={variables}']
+
     active = None
     try:
         # Boot actual optical ISO boot paths before using a serial-console kernel for interaction.
-        for firmware in ('BIOS', 'UEFI'):
+        firmware_modes = ['BIOS', 'UEFI']
+        if args.secure_boot_code:
+            firmware_modes.append('SecureBoot')
+        for firmware in firmware_modes:
             # Explicit USB boot priority avoids firmware ignoring an unindexed CD
             # when the target disk has a bootindex. This also matches USB deployment.
             command = base + ['-device', 'qemu-xhci,id=xhci', '-drive', f'file={iso},if=none,id=usbiso,format=raw,readonly=on',
                               '-device', 'usb-storage,drive=usbiso,removable=on,bootindex=0']
-            if firmware == 'UEFI':
-                variables = work/'iso-vars.fd'
-                shutil.copyfile(qemu_dir/'share/qemu/edk2-i386-vars.fd', variables)
-                command += ['-machine', 'q35', '-drive', f'if=pflash,format=raw,readonly=on,file={qemu_dir}/share/qemu/edk2-x86_64-code.fd', '-drive', f'if=pflash,format=raw,file={variables}']
+            if firmware != 'BIOS':
+                command += uefi(f'iso-{firmware}', secure=firmware == 'SecureBoot')
             active = VM(command, work/f'iso-{firmware}.log')
             active.wait_port(43210)
+            if firmware == 'SecureBoot':
+                active.expect('Secure boot enabled')
             active.stop(); active = None
             execute(image_tool, 'compare', disk, blank, stdout=subprocess.DEVNULL)
             passed(f'PASS: Actual ISO boots as a USB disk via {firmware}; HTTPS starts without login and target disk stays unchanged.')
@@ -203,17 +218,19 @@ def main():
         passed('PASS: Server restart preserves the original sample live start and saved campus state.')
         active.send('poweroff\n'); active.process.wait(timeout=120); active.stop(); active = None
 
-        variables = work/'installed-vars.fd'
-        shutil.copyfile(qemu_dir/'share/qemu/edk2-i386-vars.fd', variables)
-        active = VM(base + ['-machine', 'q35', '-drive', f'if=pflash,format=raw,readonly=on,file={qemu_dir}/share/qemu/edk2-x86_64-code.fd', '-drive', f'if=pflash,format=raw,file={variables}'], work/'installed-UEFI.log')
-        active.wait_port(43210)
-        assert api('/api/display')['service']['liveStart'] == started
-        assert api('/api/auth/status')['configured']
-        passed('PASS: Installed disk also boots via UEFI with USB removed; state and campus password survive full power-off/reboot.')
+        for firmware in firmware_modes[1:]:
+            active = VM(base + uefi(f'installed-{firmware}', secure=firmware == 'SecureBoot'), work/f'installed-{firmware}.log')
+            active.wait_port(43210)
+            assert api('/api/display')['service']['liveStart'] == started
+            assert api('/api/auth/status')['configured']
+            if firmware == 'SecureBoot':
+                active.expect('Secure boot enabled')
+            active.stop(); active = None
+            passed(f'PASS: Installed disk boots via {firmware} with USB removed; campus state survives reboot.')
         passed('LIMITS: Physical HP/Lenovo hardware, actual HDMI/DisplayPort, Wi-Fi firmware, PCO Live and ProPresenter routing are not verified by VM tests.')
     finally:
         if active: active.stop()
-    receipt.write_text(json.dumps({'version': installed_version, 'sha256': iso_sha256}) + '\n')
+    receipt.write_text(json.dumps({'version': installed_version, 'sha256': iso_sha256, 'secureBoot': bool(args.secure_boot_code)}) + '\n')
     print('Validation logs: ' + str(work), flush=True)
 
 if __name__ == '__main__': main()

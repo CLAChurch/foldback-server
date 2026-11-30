@@ -51,8 +51,10 @@ def prepare_build(build, validation, output, version):
         if sha(build/name) != checks.get(name):
             raise ValueError(f'Build checksum mismatch for {name}')
     receipt = json.loads((validation/'ISO-VALIDATED.json').read_text())
-    if receipt != {'version': version, 'sha256': checks[names[0]]}:
+    if receipt.get('version') != version or receipt.get('sha256') != checks[names[0]]:
         raise ValueError('VM validation must cover this exact ISO and application version')
+    if receipt.get('secureBoot') is not True:
+        raise ValueError('VM validation must also cover the ISO and installed disk with Secure Boot enabled')
     if output.exists() and any(output.iterdir()):
         raise ValueError('Use an empty release output directory')
     copied = [build/name for name in names[:-1]]

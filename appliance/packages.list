@@ -23,7 +23,10 @@ dosfstools
 e2fsprogs
 grub-pc-bin
 grub-efi-amd64-bin
+grub-efi-amd64-signed
 grub2-common
+shim-signed
+mokutil
 xserver-xorg-core
 xserver-xorg-video-all
 xserver-xorg-input-libinput

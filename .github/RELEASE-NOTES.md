@@ -1,14 +1,8 @@
-## Foldback Server v0.6.0 — Final alpha
+## Foldback Server v0.6.1 — Secure Boot and Planning Center folders
 
-This release packages v0.5.1 through v0.5.9 as an appliance update and a matching bootable Debian 13 installer.
+- The producer’s **Choose a service to follow** picker groups service types by their Planning Center folder path. Choose the service type, then the plan and gathering time.
+- The Debian 13 amd64 installer uses Debian’s signed boot chain for the USB and new disk installations. Legacy BIOS boot remains available. Secure Boot requires firmware that trusts the Microsoft third-party UEFI CA used by Debian’s shim.
 
-- Check the selected gathering, Planning Center sync, connected displays, and video links. The stage counts down to the first included pre-service cue.
-- Take local control of the cached order during a PCO outage, then preview and confirm the return to Planning Center Live.
-- See the active timer source, playback fallback reason, and projected finish variance in the producer panel.
-- Link a ProPresenter slide to a running-order item. Optional, explicitly armed advancement verifies the exact next item in PCO Live. The scheduled-start guard and first-cue buffer keep held rehearsal slides from advancing the order.
-- Rehearse a copy of the running order and test stage messages or text overflow privately in the producer tab.
-- During an active gathering, browser installation requires a gathering-specific maintenance override. The updater checks again before restarting Foldback.
+Existing appliances can install the service-picker update from **Updates → Check for updates → Install update** outside service time. The app update leaves the existing EFI bootloader in place.
 
-Existing appliances can use **Updates → Check for updates → Install update** outside service time. For a fresh install, download the ISO and verify it with **ISO-SHA256SUMS**. The release includes the corresponding source and build materials.
-
-The campus rehearsal remains the beta readiness check. Verify PCO permissions, slide-driven advancement, ProPresenter and physical T2 playback, and takeover and recovery on the actual campus appliance.
+For a fresh installation, download the ISO and verify it with **ISO-SHA256SUMS**. The release includes the matching source and build archives.

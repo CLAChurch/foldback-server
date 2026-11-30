@@ -31,6 +31,51 @@ export async function collection(get, path) {
   return { data, included: [...included.values()] };
 }
 
+async function serviceTypes(get) {
+  const { data } = await collection(get, '/services/v2/service_types');
+  const parentId = value => {
+    const parent = rel(value, 'parent');
+    return parent?.type === 'Folder' && /^\d{1,20}$/.test(parent.id) ? parent.id : null;
+  };
+  const optional = async request => {
+    try { return await request(); }
+    catch (error) {
+      if (error.upstreamStatus !== 403 && error.status !== 404) throw error;
+      return { data: null };
+    }
+  };
+  const folders = new Map();
+  if (data.some(parentId)) {
+    const listing = await optional(() => collection(get, '/services/v2/folders'));
+    for (const folder of listing.data ?? []) if (folder.type === 'Folder') folders.set(folder.id, folder);
+    // A service may be visible even when its parent is omitted from the folder listing.
+    if (listing.data) {
+      for (const service of data) {
+        const visited = new Set();
+        for (let id = parentId(service); id && !visited.has(id); id = parentId(folders.get(id))) {
+          visited.add(id);
+          if (folders.has(id)) continue;
+          const response = await optional(() => get(`/services/v2/folders/${id}`));
+          const folder = response.data;
+          folders.set(id, folder?.type === 'Folder' && folder.id === id ? folder : null);
+        }
+      }
+    }
+  }
+  return data.map(value => {
+    const choice = { id: value.id, name: text(value.attributes?.name) };
+    const path = [];
+    const visited = new Set();
+    for (let id = parentId(value); id; id = parentId(folders.get(id))) {
+      const name = text(folders.get(id)?.attributes?.name);
+      if (visited.has(id) || !name) return choice;
+      visited.add(id);
+      path.unshift(name);
+    }
+    return path.length ? { ...choice, folderId: parentId(value), folderPath: path } : choice;
+  });
+}
+
 function children(bundle, resource, relation, type) {
   const references = rel(resource, relation);
   if (Array.isArray(references)) {
@@ -279,8 +324,7 @@ export class LiveSync {
   async browse(kind, body = {}) {
     return this.pco.read(async get => {
       if (kind === 'service-types') {
-        const result = await collection(get, '/services/v2/service_types');
-        return { choices: result.data.map(value => ({ id: value.id, name: text(value.attributes?.name) })) };
+        return { choices: await serviceTypes(get) };
       }
       const serviceTypeId = pcoId(body.serviceTypeId);
       if (kind === 'plans') {

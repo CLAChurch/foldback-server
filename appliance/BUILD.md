@@ -21,7 +21,10 @@ No proprietary firmware or non-free packages are requested. All runtime
 dependencies, including the kernel, Node, network tools, and minimal X/Chromium
 renderer, are inside the resulting squashfs. Installation copies that filesystem
 offline, creates fresh disk UUIDs, and installs both BIOS and UEFI bootloaders.
-Secure Boot is not supported by this unsigned derivative image.
+UEFI Secure Boot uses Debian’s signed shim, GRUB and kernel. The installer writes
+the signed loaders to the new disk’s EFI system partition, including the standard
+x86-64 fallback path. Legacy BIOS boot remains available. Firmware must trust
+the Microsoft third-party UEFI CA used by Debian’s shim.
 
 Live-build generates separate matching Debian-source and build-configuration
 archives after the binary ISO. The wrapper also adds the full unsigned Linux
@@ -42,8 +45,8 @@ during the chroot build. The build stops if the app or disk-safety tests fail.
 Builds use the current stable/security archive contents, so a later rebuild may
 contain newer security fixes. Keep the emitted package/source manifests with
 each release. To change the app, modify the source and rebuild a fresh VM/work
-directory; do not reuse a previously completed live-build chroot without cleaning
-its build state.
+directory. Set `FOLDBACK_WORK` to an empty absolute directory to keep build state
+separate from any previous build.
 
 Release validation must include inspecting El Torito/MBR/EFI boot metadata,
 booting the ISO in a VM, checking cancellation before disk writes, installing
@@ -58,5 +61,9 @@ never accepts a physical disk. It boots the ISO as a USB disk in BIOS and UEFI,
 then uses an isolated serial console for an offline install. Validation results
 are written to `artifacts/release/VM-VALIDATION.txt`.
 Pass `--version VERSION` to require the installed app to report that version.
+For a release ISO, also pass `--secure-boot-code` and `--secure-boot-vars`
+with the matching Microsoft-enrolled OVMF files from Debian’s `ovmf` package
+(`OVMF_CODE_4M.ms.fd` and `OVMF_VARS_4M.ms.fd`). The test checks that the
+kernel reports Secure Boot enabled on both the USB and installed disk.
 After all checks pass, the validator records the installed version and tested ISO
 checksum for release packaging. See [the release process](../docs/UPDATES.md#maintainer-release-process).

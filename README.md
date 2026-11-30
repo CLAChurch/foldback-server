@@ -57,6 +57,8 @@ Open <http://localhost:3210/display> for the TV view. Load the sample service in
 
 After creating a campus password, setup opens the Planning Center section. Connect your church or choose **Connect later**. You can change the connection later in **Connections**. New installations contain no church credentials or preselected service type; existing campus settings are preserved.
 
+Starting in v0.6.1, **Choose a service to follow** groups service types by their Planning Center folder path, including nested campus folders. Pick the service type, then the plan and service time.
+
 For access from other computers on the campus LAN:
 
 ```sh
@@ -88,6 +90,8 @@ sudo foldback-update --rollback
 The updater validates checksums and package paths, checks Node/data-schema compatibility, runs application tests as the unprivileged service user, takes a private snapshot, switches code and checks server health. Failed startup restores the old code and snapshot. A normal manual rollback retains current campus settings and tokens; `--rollback --restore-state` deliberately restores the older snapshot instead. Backups contain secrets and stay on the appliance. Debian OS/security updates remain a separate maintenance step.
 
 See [UPDATES.md](docs/UPDATES.md) for first-time setup on the 0.2.0 image, offline packages, recovery after interruption, backups, and creating releases.
+
+Secure Boot support starts with the v0.6.1 installer for new installations. The producer-panel app update does not replace the bootloader on an existing appliance.
 
 ## What persists
 
