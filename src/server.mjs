@@ -40,7 +40,8 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const appliance = process.env.FOLDBACK_APPLIANCE === '1';
   const panelUpdater = createPanelUpdater(directory, updateRuntimeDir ?? (appliance ? '/run/foldback-web-update' : null));
   const code = pairingCode();
-  const clients = new Set();
+  const clients = new Map();
+  let displayCount = 0;
   const attempts = new Map();
   let hashing = false;
   let expiryTimer;
@@ -49,6 +50,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const adminState = () => ({
     settings: store.state.settings, service: store.state.service, overrides: store.state.overrides,
     view: display(),
+    displayCount,
     pco: connectionInfo(store.state),
     pcoLive: live.info(),
     system: { version: appVersion, appliance, outputs: physicalOutputs(), webUpdate: panelUpdater.status() },
@@ -56,11 +58,19 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
     grassValleyT2: grassValleyT2.settings(),
     integrations: { pco: 'Read-only plan selection and PCO Live synchronization', propresenter: 'Read-only presentation-layer video timing', grassValleyT2: 'Read-only AMP clip timing' },
   });
+  const displayEvent = () => `event: displays\ndata: ${displayCount}\n\n`;
+  const publishDisplays = () => {
+    for (const [response, client] of clients) {
+      if (client.producer && sessions.valid(client.request) && response.writableLength <= 256000) {
+        response.write(displayEvent());
+      }
+    }
+  };
   const publish = () => {
     if (store.state.stageMessage && !activeStageMessage(store.state)) store.state.stageMessage = null;
     const event = `event: state\ndata: ${JSON.stringify(display())}\n\n`;
-    for (const client of clients) {
-      if (client.writableLength > 256000) { client.destroy(); clients.delete(client); }
+    for (const client of clients.keys()) {
+      if (client.writableLength > 256000) client.destroy();
       else client.write(event);
     }
   };
@@ -154,12 +164,24 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           if (!loopback(request) || !localHost(request)) fail(403, 'Read the pairing code on the server screen.');
           return json(response, { code: store.state.auth ? null : code });
         }
-        if (path === '/api/events') {
+        if (path === '/api/events' || path === '/api/producer/events') {
+          const producer = path === '/api/producer/events';
+          if (producer && !sessions.valid(request)) fail(401, 'Please log in.');
+          const displayClient = !producer && url.searchParams.has('display');
           if (clients.size >= 100) fail(503, 'Too many displays connected.');
           response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Connection': 'keep-alive', 'X-Accel-Buffering': 'no' });
-          clients.add(response);
-          request.on('close', () => clients.delete(response));
+          clients.set(response, { producer, request });
+          if (displayClient) displayCount++;
+          response.on('close', () => {
+            clients.delete(response);
+            if (displayClient) {
+              displayCount--;
+              publishDisplays();
+            }
+          });
           response.write(`retry: 2000\nevent: state\ndata: ${JSON.stringify(display())}\n\n`);
+          if (producer) response.write(displayEvent());
+          if (displayClient) publishDisplays();
           return;
         }
         if (path === '/api/admin') {
@@ -367,7 +389,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       json(response, { error: error.status ? error.message : 'Server error. Check the server log.' }, error.status || 500);
     }
   };
-  return { handler, store, code, live, propresenter, grassValleyT2, close: () => { live.close(); pco.close(); propresenter.close(); grassValleyT2.close(); clearTimeout(expiryTimer); clearInterval(heartbeat); for (const client of clients) client.end(); } };
+  return { handler, store, code, live, propresenter, grassValleyT2, close: () => { live.close(); pco.close(); propresenter.close(); grassValleyT2.close(); clearTimeout(expiryTimer); clearInterval(heartbeat); for (const client of clients.keys()) client.end(); } };
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {

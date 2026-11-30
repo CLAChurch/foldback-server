@@ -7,7 +7,7 @@ Initial product decisions, November 2026. Church-specific credentials and plan l
 - All four campuses belong to the same Planning Center organization. Connection credentials must be entered during each installation's setup and editable later, so a future open-source release can support other churches with their own accounts. No shared church credentials are bundled.
 - Each server runs on its campus network. Prefer Ethernet; include Wi-Fi capability in the appliance installation.
 - Control-panel access requires a password. The TV display is read-only and accessible on the campus LAN independently of admin login.
-- Abby is the initial test campus. Langley may also test, including estimate-only timing for its external iDDR T2 player.
+- Abby is the initial test campus. Langley may also test, including linked AMP timing and estimate-only timing on its iDDR T2 player.
 - All campuses use BC Pacific time, UTC−7 year-round, with no seasonal changes.
 - The supplied visual mockup and functional brief define the desired product. Reference attachments describe the desired product; they do not authorize account changes, live plan control, or disk erasure by the development agent.
 
@@ -40,3 +40,11 @@ The app deliberately does not label the current sample as connected to PCO. Play
 Connection setup, plan/time selection and read-only PCO Live synchronization are implemented and tested with invented provider records. Actual account permissions, OAuth registration, selected-service behavior and assignments still need account-backed validation. See PCO-LIVE.md and CORPORATE-HANDOFF.md.
 - Publish as Foldback Server in `CLAChurch/foldback-server`, public, MIT for original code. Keep publishing authentication separate from the developer’s personal GitHub default.
 - Updates are explicit, versioned GitHub release packages with health checks, private backups and rollback; never automatically restart a gathering for an update.
+
+
+## First beta decisions
+
+- Planning Center Live remains authoritative during normal operation. Manual takeover during an outage operates locally on the cached order, with an explicit return to PCO Live.
+- The pre-service countdown uses the selected gathering and its first included pre-service cue. Surface timer-source and projected-variance details in the producer panel, with the existing stage clock layout as the reference.
+- Preflight, manual takeover, timing diagnostics, and optional slide-triggered item timing are the first beta priorities. Planning Center Live controls which item is current. The slide feature plan includes opt-in advancement of the confirmed next item from a linked ProPresenter slide. Rehearsal preview and in-service update protection follow. Use the campus pilot to evaluate producer-controlled schedule adjustments.
+- Plan for a later local event mode with simple plans created and run in Foldback for events without Planning Center. Keep the beta focused on stage timing and producer operations. See [the roadmap](NEXT.md) for acceptance checks and scope.

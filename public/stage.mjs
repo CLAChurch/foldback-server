@@ -1,4 +1,4 @@
-import { clocks, durationText, localTime, STALE_AFTER_MS } from '/lib/model.mjs';
+import { clocks, durationText, localTime, preServiceCountdown, STALE_AFTER_MS } from '/lib/model.mjs';
 
 export function createStage(element, { preview = false } = {}) {
   element.classList.add('stage');
@@ -37,21 +37,34 @@ export function createStage(element, { preview = false } = {}) {
     if (!view) return;
     const now = syncNow + (performance.now() - syncAt);
     const timing = clocks(view, now);
+    const countdown = preServiceCountdown(view, now);
     const message = view.stageMessage;
     const showing = Boolean(message && (message.expiresAt == null || now < message.expiresAt));
     q('.stage-message').hidden = !showing;
     set('.stage-message-text', showing ? message.text : '');
+    q('.pairing').hidden = view.configured;
     q('.stage-empty').hidden = Boolean(timing);
-    q('.now-band').hidden = !timing; q('.next-band').hidden = !timing; q('.clock-band').hidden = !timing;
+    q('.now-band').hidden = !timing; q('.next-band').hidden = !timing; q('.clock-band').hidden = !timing && !countdown;
+    canvas.classList.toggle('pre-service-countdown', Boolean(countdown));
+    set('.current-clock', localTime(now, view.settings.timezone));
     const notice = q('.stage-notice');
     const notices = [];
     if (view.service?.source === 'sample') notices.push('SAMPLE SERVICE');
     if (transportLost) notices.push('SERVER CONNECTION LOST · TIMING CONTINUES');
-    else if (view.service?.source === 'pco' && (!view.service.connected || now - Date.parse(view.service.lastSuccessAt) > STALE_AFTER_MS)) notices.push('PCO DATA STALE · LAST KNOWN ITEM');
+    else if (view.service?.source === 'pco' && (!view.service.connected || now - Date.parse(view.service.lastSuccessAt) > STALE_AFTER_MS)) notices.push(countdown ? 'PCO DATA STALE · LAST KNOWN SCHEDULE' : 'PCO DATA STALE · LAST KNOWN ITEM');
     notice.hidden = notices.length === 0; notice.textContent = notices.join('  /  ');
     if (!timing) {
       set('.stage-empty h1', view.service?.source === 'pco' ? view.service.status === 'complete' ? 'Service complete.' : 'Waiting for PCO Live.' : 'Ready when you are.');
       set('.stage-empty p:not(.pairing)', view.service?.source === 'pco' ? view.service.statusMessage || 'Waiting for the selected service time.' : 'Choose a service in the control panel.');
+      if (countdown) {
+        const { item, startsAt, remaining } = countdown;
+        set('.stage-empty h1', item ? item.title : 'Waiting for service.');
+        set('.stage-empty p:not(.pairing)', `Scheduled for ${localTime(startsAt, view.settings.timezone)}. ${view.service.statusMessage}`);
+        set('.item-label', item ? 'Pre-service starts in' : 'Service starts in');
+        set('.item-clock', durationText(remaining));
+        q('.item-clock').classList.remove('over', 'flashing');
+        set('.item-over', '');
+      }
       checkOverflow([showing ? message.text : null]);
       return;
     }
@@ -74,7 +87,6 @@ export function createStage(element, { preview = false } = {}) {
     set('.available-over', timing.available < 0 ? 'OVER' : '');
     q('.available-clock').classList.toggle('over', timing.available < 0);
     q('.available-over').classList.toggle('over', timing.available < 0);
-    set('.current-clock', localTime(now, view.settings.timezone));
     set('.projected-clock', localTime(timing.projectedEnd, view.settings.timezone));
     checkOverflow([item.title, item.description, view.people[item.id], next?.title, nextPerson, planned, showing ? message.text : null]);
   };

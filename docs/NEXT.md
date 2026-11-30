@@ -1,6 +1,28 @@
-# Remaining production work
+# Foldback Server roadmap
 
-This repository includes the application and a Debian 13 offline appliance-image build. PCO Live synchronization and ProPresenter playback telemetry are implemented. The installer is for pilot evaluation while real-account, installed ProPresenter and physical hardware validation continues.
+v0.5.0 is the current published development preview. It includes stage messages, Planning Center pre-service items, the ProPresenter playlist picker, Grass Valley T2 timing, and browser updates. The v0.5.1 source milestone adds preflight and the pre-service countdown. Push incremental changes to GitHub as development progresses. The next packaged release target is **v0.6.0**, the last alpha with the beta features integrated. The first beta targets reliable operation through a full gathering on campus hardware.
+
+## First beta priorities
+
+1. **Pre-service check and countdown (implemented in v0.5.1).** Show the selected plan and gathering time, when Planning Center last synced, which ProPresenter or T2 video items still need links, and whether a stage display is connected. Use the existing countdown area while waiting to show when the first included pre-service cue should start. For a 10:00 gathering with a five-minute pre-service opener, the clock reaches zero at 9:55. Respect the selected service time and its exclusions. Use the scheduled service start when there is no included pre-service cue.
+2. **Local manual takeover.** Let an authenticated producer move through the cached running order when PCO Live is unavailable. Clearly indicate local control. When PCO reconnects, preview its current item and timer before the producer explicitly hands control back. Keep the local operation read-only toward Planning Center.
+3. **Timer source and diagnostics.** In the producer panel, show whether the timer follows PCO Live, linked ProPresenter playback, linked Grass Valley T2 playback, local manual timing, or the running-order estimate. Explain fallbacks with specific reasons such as a different clip, a stale PCO update, or a player timeout. Show projected variance in the producer view, for example “Projected 3 minutes late,” using the existing scheduled and projected finish times.
+4. **Planning Center Live and slide-triggered timing.** Use the Planning Center Live start by default. For an item that needs a precise start, let the producer link a specific ProPresenter slide and use its first activation during that item as the local timer start. Planning Center Live still selects the current item. Ignore slides outside the current item, keep the original start through repeated slide updates, and use the running-order estimate when the slide signal is unavailable. Keep linked video playback timing available independently.
+   - **Opt-in PCO Live advance from ProPresenter.** For a service run without a dedicated producer, allow the operator to arm slide-driven advancement for the selected gathering. With verified Live control permission and fresh PCO state, send one Next Item action when a newly activated slide matches the exact next PCO item for that gathering. Confirm the result through PCO Live. A duplicate, replayed, or out-of-order cue must not advance the order. Reconcile manual advances, stale state, and uncertain command results before accepting another cue. Pilot this mode on a test gathering. [Planning Center Live API](https://api.planningcenteronline.com/docs/apps/services/versions/2018-11-01/vertices/live)
+
+## Follow-up priorities
+
+- **Rehearsal preview.** Step through a selected plan and check clip links, stage messages, and text overflow in an isolated preview.
+- **In-service update protection.** Keep update checks available. Require an explicit maintenance override to install while a gathering is live.
+- **Schedule recovery adjustments.** Evaluate whether producers need to adjust an upcoming item after trying the projected-variance cue in the pilot. Keep any adjustment producer-controlled. Defer automatic redistribution across the remaining items.
+
+Planning Center Live remains the source of truth for the current item. PCO writes in the slide advance plan are limited to explicit, opt-in service advancement. Remote macros, chat, gear tracking, and streaming dashboards stay outside the beta scope.
+
+The pre-service cue, slide-specific timing, and schedule-recovery ideas were reviewed against MxU's releases. [Pre-service countdown](https://feedback.getmxu.com/feedback/p/countdown-to-service-timer---add-option-to-countdown-to-pre) · [Slide-specific timing](https://feedback.getmxu.com/updates/week-of-10-26-26) · [Schedule recovery](https://feedback.getmxu.com/updates/week-of-11-23-26)
+
+## Campus beta acceptance
+
+Run a full rehearsal using a non-production plan on the pilot campus appliance. Compare the selected gathering and countdowns with PCO Live. Compare a PCO Live-timed item with an item that starts on a specific ProPresenter slide. Verify that intro and unrelated slides leave the linked start alone. With slide-driven PCO advance armed on the test gathering, check permissions, a matching next cue, duplicate and out-of-order cues, and a concurrent manual advance. Pause and seek linked clips on installed ProPresenter and the physical T2. Disconnect Ethernet mid-item, advance locally, reconnect, and verify that the producer can preview the PCO state and return to live sync. The producer should be able to identify the active timer source and recover from the outage from the panel.
 
 ## Planning Center: account-backed validation
 
@@ -12,25 +34,38 @@ Implemented in 0.4.0: service-type/plan/service-time selection, persisted campus
 4. Advance, skip, backtrack, retake and reorder/edit later items in PCO. Confirm the original active start and video override/context remain correct.
 5. Close/log out of the panel, disconnect Internet, restart mid-item and complete a service. Verify the independent TV recovers the right selected gathering and start.
 
-Follow [PCO-LIVE.md](PCO-LIVE.md) for details and account-backed acceptance checks. The app only reads PCO Services; advancing an operational gathering remains in PCO Live.
+Follow [PCO-LIVE.md](PCO-LIVE.md) for details and account-backed acceptance checks. Planning Center Live handles normal service advances. Foldback reads PCO Services.
 
 ## ProPresenter
 
 - Target the current releases on Mac and Windows, as confirmed by Graham. Record Abby's exact build and platform when connecting, and verify the installed API behavior. Version information is no longer an outstanding prerequisite from Graham.
 - Test a stage-layout shape with a web-page fill pointing at the server's `/display` URL, following Renewed Vision's documented stage-screen support. Confirm the embedded browser loads the page and event stream, then assign that layout to the second foldback output.
 - Demonstrate the stable stage URL through the actual second-foldback routing on the Mac and Windows installations. Web rendering, frame policy, and output behavior must be proven on installed versions; a browser screenshot does not prove ProPresenter compatibility.
-- Link a test clip to a test plan item. Verify that the live countdown follows pause, seek and finish, and that unrelated loops, loss of connection and a PCO item change return the display to the appropriate estimate. Verify estimate-only mode with Langley's iDDR T2 or similar external playback.
+- Link a test clip to a test plan item. Verify that the live countdown follows pause, seek and finish, and that unrelated loops, loss of connection and a PCO item change return the display to the appropriate estimate.
+
+## Grass Valley T2
+
+- Test AMP on Langley's physical iDDR T2. Record the model, firmware, channel, and selected timecode frame count.
+- Link a clip and check its countdown while cued, playing, paused, seeking, and finished. Verify the running-order estimate when the player disconnects or loads a different clip. Check estimate-only mode as well.
 
 ## Appliance and release validation
 
-Implemented: Debian 13 main-only offline USB installer, BIOS/UEFI boot paths, disk-specific erase confirmation, automatic systemd startup, unique hostname/TLS identity, local NetworkManager setup, optional X/Chromium kiosk and saved output selection. The 0.2.0 image passed VM boot/install/cancellation/output/reboot tests. Application updates now include checksums, compatibility checks, private backups, health checks and rollback.
+Implemented: Debian 13 main-only offline USB installer, BIOS/UEFI boot paths, disk-specific erase confirmation, automatic systemd startup, unique hostname/TLS identity, local NetworkManager setup, optional X/Chromium kiosk and saved output selection. The v0.5.0 ISO passed BIOS and UEFI VM boot, offline installation, and installed-system checks. The v0.4.4 producer panel was exercised through a v0.5.0 upgrade in a VM.
 
 Remaining:
 
 - Inventory real slim-client CPU/RAM/storage, firmware, GPU, output connectors, Ethernet and Wi-Fi chipsets. Recommended hardware remains provisional until physical testing.
 - Test HDMI and DisplayPort, reconnects, Ethernet/Wi-Fi recovery, certificate trust and stage readability at a pilot campus.
 - Verify the update/rollback path on physical hardware and retain the per-release test results.
-- Rebuild and validate a full image when OS/package changes are needed; app-update releases do not rebuild the ISO.
+- Build and verify the matching ISO and app-update package for new releases unless an app-only release is explicitly requested.
 - Document tested Mac/Windows ProPresenter builds and actual second-stage-output routing.
 
-Complete the account-backed PCO checks, physical appliance validation and ProPresenter integration/routing tests before replacing an operational foldback system.
+Complete the account-backed PCO checks, physical appliance validation, ProPresenter integration and routing tests, and the T2 hardware check before replacing an operational foldback system.
+
+## Later milestone
+
+- **Local event plans.** Create, edit, save, and reorder a simple running order in Foldback with an event name, item titles, and planned durations. Let the producer start the event and move forward or back from the Foldback panel. Use the existing NOW/NEXT display, item timers, and stage messages for events that run without Planning Center. Keep local plans distinct from imported Planning Center gatherings.
+
+## Longer-term roadmap (v2 candidate)
+
+- **Resi and YouTube stream checks.** Start with a producer-only viewer for the campus livestream so the booth can confirm the feed is up. Evaluate an embedded preview and basic live status for each provider. A link to the stream can serve as the first pass where embedding is unavailable. Keep stream checks separate from the stage display and its timing.

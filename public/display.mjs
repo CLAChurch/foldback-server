@@ -1,6 +1,6 @@
 import { createStage } from '/stage.mjs';
 const stage = createStage(document.querySelector('#stage'));
-const events = new EventSource('/api/events');
+const events = new EventSource('/api/events?display');
 events.addEventListener('state', event => stage.update(JSON.parse(event.data)));
 events.onerror = () => stage.disconnected();
 fetch('/api/pairing').then(response => response.ok ? response.json() : {}).then(result => stage.pairing(result.code)).catch(() => {});

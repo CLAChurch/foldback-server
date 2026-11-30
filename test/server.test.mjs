@@ -453,6 +453,36 @@ test('updates stream independently of admin session and current item changes', a
   controller.abort();
 });
 
+test('producer preflight counts only stage displays and updates on disconnect', async t => {
+  const { send, auth, url } = await setup(t);
+  assert.equal((await send('/api/producer/events')).status, 401);
+  const cookie = await auth();
+  const signal = AbortSignal.timeout(3000);
+  const producer = await fetch(url + '/api/producer/events', { headers: { Cookie: cookie }, signal });
+  const reader = producer.body.getReader();
+  const decoder = new TextDecoder();
+  const expectCount = async count => {
+    const expected = `event: displays\ndata: ${count}\n\n`;
+    let data = '';
+    while (!data.includes(expected)) {
+      const next = await reader.read();
+      assert.ok(!next.done);
+      data += decoder.decode(next.value, { stream: true });
+    }
+  };
+  await expectCount(0);
+  const publicClient = await fetch(url + '/api/events', { signal });
+  assert.equal((await send('/api/admin', undefined, cookie)).body.displayCount, 0);
+  const display = await fetch(url + '/api/events?display', { signal });
+  await expectCount(1);
+  assert.equal((await send('/api/admin', undefined, cookie)).body.displayCount, 1);
+  assert.equal((await send('/api/display')).body.displayCount, undefined);
+  await display.body.cancel();
+  await expectCount(0);
+  await publicClient.body.cancel();
+  await reader.cancel();
+});
+
 test('input validation is atomic; unknown items and invalid settings do not change state', async t => {
   const { send, auth, app } = await setup(t); const cookie = await auth();
   const original = structuredClone(app.store.state.settings);
@@ -554,7 +584,7 @@ test('loopback kiosk listener serves display data but no admin or credential rou
   assert.equal((await fetch(origin + '/display')).status, 200);
   assert.equal((await fetch(origin + '/api/display')).status, 200);
   assert.equal((await fetch(origin + '/api/pairing')).status, 200);
-  for (const path of ['/admin', '/api/admin', '/api/auth/status', '/ca.crt', '/auth/pco/callback', '/data/state.json']) {
+  for (const path of ['/admin', '/api/admin', '/api/producer/events', '/api/auth/status', '/ca.crt', '/auth/pco/callback', '/data/state.json']) {
     assert.equal((await fetch(origin + path)).status, 404);
   }
   assert.equal((await fetch(origin + '/api/auth/setup', { method: 'POST', body: '{}' })).status, 404);

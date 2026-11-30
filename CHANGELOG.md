@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 — Pre-service check and countdown
+
+- Add a producer pre-service check for the selected gathering, first cue, last Planning Center sync, stage display connections, and video items that need a source or linked clip.
+- Count down to the first included pre-service cue on the stage display and producer preview. Use the scheduled gathering start when there are no included pre-service cues.
+
 ## 0.5.0 — Stage messages and playback timing
 
 - Add producer stage messages over the NOW section with manual clearing, next-item clearing, and 1-, 2-, or 5-minute expiry.

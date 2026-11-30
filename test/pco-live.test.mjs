@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Store } from '../src/store.mjs';
 import { PlanningCenter } from '../src/pco.mjs';
 import { LiveSync, collection } from '../src/pco-live.mjs';
-import { clocks, displayState, overrideKey } from '../src/model.mjs';
+import { clocks, displayState, overrideKey, preServiceCountdown } from '../src/model.mjs';
 import { PcoFixture, NOW, SELECTION } from './fixtures/pco.mjs';
 
 async function setup(t, { automatic = false, select = true } = {}) {
@@ -112,6 +112,39 @@ test('pre-service items tick, while waiting, completed, post-service, heading an
   }
   fixture.current=null; fixture.times[0].attributes.live_ends_at=new Date(fixture.now).toISOString(); fixture.now+=10000;
   await sync.poll(); assert.equal(store.state.service.status,'complete'); assert.equal(clocks(view(state)),null);
+});
+
+test('pre-service countdown uses the included cue lengths for the selected gathering', async t => {
+  const state = await setup(t, { select: false });
+  const { fixture, sync } = state;
+  fixture.current = null;
+  for (const id of ['4', '8']) fixture.items.find(item => item.id === id).attributes.service_position = 'pre';
+  await sync.select(SELECTION);
+  let selected = view(state);
+  const before = Date.parse('2026-11-22T17:19:00Z');
+  const cue = preServiceCountdown(selected, before);
+  assert.equal(new Date(cue.startsAt).toISOString(), '2026-11-22T17:20:00.000Z');
+  assert.equal(cue.remaining, 60);
+  assert.equal(cue.item.id, '4');
+  assert.equal(preServiceCountdown(selected, fixture.now).remaining, 0);
+  assert.equal(clocks(selected), null);
+
+  fixture.advance('301');
+  await sync.select({ ...SELECTION, timeId: '31' });
+  selected = view(state);
+  assert.equal(selected.service.status, 'other-service');
+  assert.equal(selected.service.preServiceCue.startsAt, '2026-11-22T18:30:00.000Z');
+  fixture.advance('315');
+  await sync.poll();
+  assert.equal(preServiceCountdown(view(state)), null);
+  assert.equal(clocks(view(state)).item.id, '5');
+
+  for (const id of ['314', '315', '318']) fixture.itemTimes.find(item => item.id === id).attributes.exclude = true;
+  fixture.current = null;
+  await sync.select({ ...SELECTION, timeId: '31' });
+  selected = view(state);
+  assert.equal(selected.service.preServiceCue.startsAt, '2026-11-22T19:00:00.000Z');
+  assert.equal(preServiceCountdown(selected).item, undefined);
 });
 
 test('missing start never invents a local timestamp, but a cached start survives transient missing fields', async t => {

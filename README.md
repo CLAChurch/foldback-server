@@ -125,6 +125,12 @@ The server continues polling after logout or closing the producer tab, and resum
 
 The implementation is covered by invented API fixtures and browser checks. Actual church-account permissions, Live response shapes and position scheduling must still be verified in a non-production gathering before pilot deployment. See [the PCO operating/validation guide](docs/PCO-LIVE.md).
 
+## Pre-service check
+
+Open **Service preview → Pre-service check** to confirm the selected gathering, first cue time, last successful Planning Center sync, stage display connections, and video items that still need a link. Open or reload `/display` on each stage screen to see it listed as connected.
+
+While waiting for the selected gathering, the stage display and preview count down to the first included pre-service cue. It is scheduled before the service start by the total included pre-service duration. If the gathering has no included pre-service cues, the timer uses the scheduled service start. The timer holds at zero until PCO Live supplies the current item and its start.
+
 ## Connect ProPresenter video timing
 
 1. On the ProPresenter computer, open **Settings → Network**, enable **Network**, and note its private IPv4 address and HTTP API port.

@@ -55,7 +55,17 @@ function renderAdmin() {
       <a href="#updates">Updates</a>
       <a href="#access">Password</a>
     </nav><div class="sidebar-bottom"><span>BC PACIFIC</span><strong>UTC−7, year-round</strong><button id="logout" class="text-button">Log out</button></div></aside><main class="workspace"><header><div><div class="eyebrow">PRODUCER CONTROL PANEL</div><h1 id="page-title">Service preview</h1></div><a class="button primary" href="/display" target="_blank" rel="noopener">Open TV display</a></header>
-    <section id="service" data-page hidden><div class="service-toolbar"><div><span class="status-pill">SAMPLE MODE</span><strong id="service-title">No service selected</strong><span id="service-end"></span></div><button id="load-sample">Load sample service</button></div><section class="panel service-picker-panel" id="service-picker"></section><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section></section>
+    <section id="service" data-page hidden><div class="service-toolbar"><div><span class="status-pill">SAMPLE MODE</span><strong id="service-title">No service selected</strong><span id="service-end"></span></div><button id="load-sample">Load sample service</button></div><section class="panel service-picker-panel" id="service-picker"></section>
+    <section class="panel preflight" aria-labelledby="preflight-heading">
+      <h2 id="preflight-heading">Pre-service check</h2>
+      <dl>
+        <div><dt>Selected gathering</dt><dd id="preflight-gathering"></dd></div>
+        <div><dt>First cue</dt><dd id="preflight-cue"></dd></div>
+        <div><dt>Planning Center</dt><dd id="preflight-pco"></dd></div>
+        <div><dt>Stage display</dt><dd id="preflight-display"></dd></div>
+        <div><dt>Video links</dt><dd><span id="preflight-video"></span><ul id="preflight-missing" hidden></ul></dd></div>
+      </dl>
+    </section><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section></section>
     <section class="panel admin-settings-page" id="campus-settings" data-page hidden><form id="settings-form"><label>Campus name<input name="campus" required maxlength="60"></label><label>Foldback output<select name="output"><option value="direct">Direct HDMI or DisplayPort</option><option value="propresenter">ProPresenter routing</option></select></label><p class="hint">On the installed appliance, the TV starts automatically in direct mode. ProPresenter mode stops the local renderer and keeps the display URL available.</p><label>Resolve item person from<select name="personMode"><option value="scheduled-fallback">Scheduled person, then item note</option><option value="scheduled">Scheduled person only</option><option value="note">Item note only</option></select></label><label>Person item-note field<input name="personNote" maxlength="80" placeholder="Person"></label><label>Preferred network<select name="networkPreference"><option value="ethernet">Wired Ethernet</option><option value="wifi">Wi-Fi</option></select></label><p class="hint">On the installed server, use the local console and sudo nmtui to connect Ethernet or Wi-Fi. The preference here is saved for campus setup.</p><div class="timezone-field"><span>Campus clock</span><strong>BC Pacific · UTC−7 year-round</strong></div><button class="primary" type="submit">Save campus settings</button></form></section>
     <section class="panel admin-settings-page" id="connections" data-page hidden><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div id="propresenter-setup"></div><div id="t2-setup"></div><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel admin-settings-page" id="access" data-page hidden><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section>
     <footer>Campus Foldback <span>Read-only PCO sync · Advance items in PCO Live</span></footer></main></div>`;
@@ -407,10 +417,15 @@ function renderAdmin() {
     });
   });
   updateService();
-  events = new EventSource('/api/events');
+  events = new EventSource('/api/producer/events');
+  events.addEventListener('displays', event => {
+    data.displayCount = JSON.parse(event.data);
+    updateDisplayCheck(data.displayCount);
+  });
   events.addEventListener('state', async event => {
     const view = JSON.parse(event.data); stage.update(view); picker.status(view); updateStatus(view);
     showMessageStatus(view.stageMessage);
+    updatePreflight(view);
     const signature = JSON.stringify([view.service ? { ...view.service, lastSuccessAt: null } : null, view.overrides, view.people]);
     if (signature !== refreshSignature && !refreshing) {
       refreshing = true;
@@ -418,7 +433,10 @@ function renderAdmin() {
       try { data = await api('/api/admin'); if (stage) updateService(); } catch (error) { toast(error.message, true); } finally { refreshing = false; }
     }
   });
-  events.onerror = () => stage.disconnected();
+  events.onerror = () => {
+    stage.disconnected();
+    updateDisplayCheck(null);
+  };
 }
 
 function updateStatus(view) {
@@ -429,6 +447,60 @@ function updateStatus(view) {
   pill.textContent = service?.source === 'sample' ? 'SAMPLE MODE' : service?.source === 'pco' ? stale ? 'PCO STALE' : service.status === 'live' ? 'PCO LIVE' : service.status === 'complete' ? 'SERVICE COMPLETE' : 'PCO WAITING' : 'NO SERVICE';
 }
 
+function updateDisplayCheck(count) {
+  document.querySelector('#preflight-display').textContent = count == null
+    ? 'Connection status unavailable'
+    : count === 0 ? 'No stage display connected' : `${count} stage display${count === 1 ? '' : 's'} connected`;
+}
+
+function updatePreflight(view) {
+  const service = view.service;
+  const pco = service?.source === 'pco';
+  const time = value => {
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? localTime(timestamp, view.settings.timezone) : '';
+  };
+  const gathering = document.querySelector('#preflight-gathering');
+  gathering.textContent = pco
+    ? [service.title, service.timeName, time(service.scheduledStart)].filter(Boolean).join(' · ')
+    : service?.source === 'sample' ? 'Sample service' : 'Choose a Planning Center gathering';
+  const cue = document.querySelector('#preflight-cue');
+  const cueTime = time(service?.preServiceCue?.startsAt);
+  const cueItem = service?.items.find(item => item.id === service.preServiceCue?.itemId);
+  cue.textContent = cueTime ? `${cueItem?.title || 'Service starts'} · ${cueTime}` : 'No scheduled cue time available';
+
+  const pcoStatus = document.querySelector('#preflight-pco');
+  const synced = time(service?.lastSuccessAt);
+  const fresh = service?.connected && view.serverTime - Date.parse(service.lastSuccessAt) <= STALE_AFTER_MS;
+  pcoStatus.textContent = !pco ? 'No Planning Center gathering selected'
+    : !synced ? 'Waiting for first sync' : `${fresh ? 'Synced' : 'Stale'} · Last sync ${synced}`;
+
+  const videoItems = service?.items.filter(item => view.overrides[item.id]?.video) ?? [];
+  const missing = videoItems.flatMap(item => {
+    const { source, mediaId } = view.overrides[item.id];
+    if (source === 'estimate') return [];
+    const player = source === 't2' ? 'Grass Valley T2' : 'ProPresenter';
+    const configured = source === 't2' ? data.grassValleyT2 : data.propresenter;
+    if (configured && mediaId) return [];
+    const needs = configured ? 'Choose a linked clip' : `Set up ${player} in Connections`;
+    return [`${item.title} · ${needs}`];
+  });
+  const video = document.querySelector('#preflight-video');
+  video.textContent = missing.length ? `${missing.length} video item${missing.length === 1 ? '' : 's'} to check`
+    : videoItems.length ? 'Video sources set' : 'No items flagged as video';
+  const list = document.querySelector('#preflight-missing');
+  const signature = JSON.stringify(missing);
+  if (list.dataset.signature !== signature) {
+    list.dataset.signature = signature;
+    list.replaceChildren(...missing.map(label => {
+      const row = document.createElement('li');
+      row.textContent = label;
+      return row;
+    }));
+    list.hidden = missing.length === 0;
+  }
+}
+
 function updateService() {
   picker?.update(data);
   document.querySelector('#campus-name').textContent = data.settings.campus;
@@ -437,6 +509,8 @@ function updateService() {
   document.querySelector('#load-sample').textContent = data.service?.source === 'sample' ? 'Restart sample service' : 'Load sample service';
   document.querySelector('#load-sample').disabled = data.service?.source === 'pco';
   updateStatus(data.view);
+  updatePreflight(data.view);
+  updateDisplayCheck(data.displayCount);
   stage.update(data.view);
   const container = document.querySelector('#running-order');
   if (!data.service) { container.innerHTML = '<div class="empty-order"><strong>Your running order will appear here.</strong><p>Load the sample service to check the layout, names, video estimates, and clocks.</p></div>'; return; }

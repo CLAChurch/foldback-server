@@ -1,7 +1,9 @@
 name: Draft release
 on:
   push:
-    tags: ['v*']
+    tags:
+      - 'v*'
+      - '!v0.5.1' # Source-only milestone before the v0.6.0 alpha package.
 permissions:
   contents: read
 jobs:

@@ -133,6 +133,8 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
   const { plan, time, bundle, names, warnings } = snapshot;
   const records = new Map();
   const during = [];
+  let firstPreServiceItemId = null;
+  let preServiceSeconds = 0;
   const items = bundle.data.filter(item => item.type === 'Item' && item.attributes?.item_type !== 'header' &&
       ['pre', 'during'].includes(item.attributes?.service_position))
     .sort((a, b) => Number(b.attributes.service_position === 'pre') - Number(a.attributes.service_position === 'pre') ||
@@ -150,12 +152,21 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
       if (!Number.isInteger(duration) || duration < 0 || duration > 86400) throw fail('Planning Center returned an invalid item duration.');
       records.set(timing.id, timing);
       if (item.attributes.service_position === 'during') during.push(timing);
+      else {
+        firstPreServiceItemId ??= item.id;
+        preServiceSeconds += duration;
+      }
       const notes = children(bundle, item, 'item_notes', 'ItemNote').filter(note => note.attributes?.category_name === settings.personNote);
       return [{ id: item.id, title: text(item.attributes.title), description: text(item.attributes.description), duration,
         scheduledPerson: [...new Set(children(bundle, item, 'item_assignments', 'ItemAssignment').map(assignment => names.get(assignment.id)).filter(Boolean))].join(', '),
         notes: Object.fromEntries(notes.length ? [[settings.personNote, notes.map(note => text(note.attributes.content)).join('\n')]] : []),
       }];
     });
+  const scheduledStart = date(time.attributes.starts_at);
+  const preServiceCue = scheduledStart ? {
+    itemId: firstPreServiceItemId,
+    startsAt: new Date(Date.parse(scheduledStart) - preServiceSeconds * 1000).toISOString(),
+  } : null;
   const ended = Boolean(date(time.attributes.live_ends_at));
   let active = live.current;
   if (active && !rel(active, 'plan_time')?.id) throw fail('Planning Center did not identify the live service time.');
@@ -192,7 +203,7 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
     id: `pco:${selection.organizationId}:${selection.serviceTypeId}:${selection.planId}`, source: 'pco',
     serviceTypeId: selection.serviceTypeId, planId: selection.planId, timeId: selection.timeId,
     title: [text(plan.attributes?.dates), text(plan.attributes?.title)].filter(Boolean).join(' · ') || 'Planning Center service',
-    timeName: text(time.attributes.name), scheduledStart: date(time.attributes.starts_at), scheduledEnd: date(time.attributes.ends_at),
+    timeName: text(time.attributes.name), scheduledStart, preServiceCue, scheduledEnd: date(time.attributes.ends_at),
     currentItemId, liveStart, activeItemTimeId, status, statusMessage: message, warnings,
     lastSuccessAt: new Date(now).toISOString(), connected: true, syncMessage: '', items,
   };

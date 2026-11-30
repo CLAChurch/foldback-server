@@ -1,6 +1,6 @@
 # Foldback Server — corporate Codex handoff
 
-Prepared November 23, 2026. This is a self-contained project handoff for continuing development in a corporate Codex account. It contains no passwords, tokens, private keys or live church-account exports.
+Prepared November 23, 2026. Beta planning updated November 29, 2026. This is a self-contained project handoff for continuing development in a corporate Codex account. It contains no passwords, tokens, private keys or live church-account exports.
 
 ## Start here in the new account
 
@@ -19,7 +19,7 @@ python3 -m unittest discover -s appliance/tests -v
 
 Use Node.js 20.19+ and Python 3.11+ for tooling. There are no npm dependencies, install step or frontend build. `npm start` serves the application at `http://localhost:3210/admin`; `/display` is the read-only stage view. The first pairing code is printed in the server console. Create a control-panel password of at least twelve characters. There is no default password or bundled PCO credential.
 
-The current application version for this handoff is **0.4.1**, with PCO Live implemented. Check `package.json` and the repository's releases for subsequent changes. The original source/update release was 0.3.0. The existing bootable installer remains **0.2.0**, based on Debian 13. An app update does not rebuild or revalidate that ISO.
+The current development preview is **v0.5.0**. The GitHub release has an application update and a matching Debian 13 installer ISO. The current beta priorities and campus acceptance checks are maintained in [docs/NEXT.md](NEXT.md).
 
 Use `codex/` for new development branches. The user explicitly requested publishing this work to the church's GitHub and producing this Markdown transfer document. Preserve unrelated changes and never publish campus state or credentials.
 
@@ -36,7 +36,7 @@ If continuing with separate personal/church GitHub accounts, use repository-spec
 - Each of four campuses gets its own repurposed HP/Lenovo slim-client Linux server on the same LAN as its display/producer equipment. Exact hardware specifications remain unknown.
 - Prefer Ethernet; include Wi-Fi configuration capability for compatible hardware. Internet is required for live PCO access, not for the offline disk-install procedure.
 - The existing ProPresenter computers are two Macs and two Windows PCs. All campuses use current ProPresenter releases under the church's organization licence. ProPresenter stays on those computers; it is not bundled in the server image.
-- Initial pilot: Abby; Langley may also test. Preserve estimate-only video support for external players such as Langley's iDDR T2.
+- Initial pilot is Abby. Langley may also test its iDDR T2 using linked AMP timing and estimate-only fallback.
 - All campuses use BC Pacific time, **UTC−7 year-round**, with no seasonal change. Use `Etc/GMT+7` (IANA's sign is reversed). Persist UTC timestamps internally.
 - Each campus uses a password-protected producer control panel and a read-only stage display. Closing/logging out of the producer panel must not stop timing or synchronization.
 - Each installation enters its own Planning Center details during setup, editable later. The church's campuses share one PCO organization, but other churches must be able to use the open-source project with their own credentials.
@@ -66,9 +66,9 @@ The four clocks are:
 
 Acceptance example: at 10:42 AM, a five-minute welcome starts; fifteen planned minutes follow; scheduled finish is 11:00 AM. Values are `5:00`, `3:00`, `10:42 AM`, `11:02 AM`. Adding two minutes to a later item changes available time to `1:00` and projected finish to `11:04 AM`, without resetting the welcome start. A five-minute regular item at `0:30 OVER` stays steady; it flashes at `0:31 OVER`.
 
-Video flags start unchecked and follow the PCO item ID through renaming/reordering. Flagged items show **Video estimate**, based on original PCO start and planned duration, holding at zero. An optional identified playback connection may eventually show **Video remaining**, follow pause/seek, and hold at zero; connection loss falls back to the original-start estimate. Unrelated loops or ambiguous media must not take over. Estimate-only override must remain available. Videos do not flash; To end on time can still overrun in steady red.
+Video flags start unchecked and follow the PCO item ID through renaming/reordering. Flagged items show **Video estimate**, based on original PCO start and planned duration, holding at zero. A linked ProPresenter or Grass Valley T2 clip can show **Video remaining**, follow pause/seek, and hold at zero; connection loss falls back to the original-start estimate. Unrelated loops or ambiguous media must not take over. Estimate-only override must remain available. Videos do not flash; To end on time can still overrun in steady red.
 
-## Implemented as of 0.4.0
+## Implemented as of 0.5.0
 
 - Standard-library Node HTTP/HTTPS server, password pairing, scrypt password hashes, sessions, origin checks, login throttling and session revocation.
 - Producer UI, scaled TV display, overflow preview, shared timing engine, sample service, video overrides and independent server-sent events.
@@ -77,6 +77,8 @@ Video flags start unchecked and follow the PCO item ID through renaming/reorderi
 - Authenticated PCO service-type/plan/service-time catalogs and a selector. Read-only server-side Live polling, per-service durations/exclusions, person/position/note resolution, edit reconciliation, skips/backtracking, waiting/completion, stale warnings, retries and restart recovery.
 - Debian 13 amd64 main-only offline USB installer, BIOS/UEFI boot, unique hostname/TLS identity, auto-start systemd service, local NetworkManager configuration and optional minimal X/Chromium direct-TV kiosk.
 - Manual GitHub/offline application updater with checksums, archive allowlist, compatibility checks, unprivileged preflight tests, private snapshots, health checks, automatic failed-start restoration, manual rollback and interruption recovery.
+- Producer stage messages, selected-gathering pre-service items, ProPresenter presentation and Media Bin playlist linking, and read-only Grass Valley T2 AMP timing.
+- Installation of a verified app update directly from the producer Updates page.
 - GitHub CI for Node 20.19 and 24, and a version-tag workflow producing application-update **prereleases**. Private vulnerability reporting is enabled on the repository.
 
 ## PCO Live implementation details
@@ -99,7 +101,7 @@ The API guide is [PCO-LIVE.md](https://github.com/CLAChurch/foldback-server/blob
 
 The PCO integration is **implemented**, but its real church-account permissions and response behavior have not been verified against an actual gathering. Automated/browser checks use isolated invented records. Do not represent them as a successful real-account connection. Use a non-production plan with two service times to verify starts, exclusions, assignments, split/declined scheduling, edits, logout independence, network loss and restart recovery.
 
-**ProPresenter playback telemetry is still unimplemented.** The model already rejects stale/ambiguous/unmapped playback and supports estimate fallback, but no real connector supplies that telemetry. Next work must identify media reliably; a countdown value alone is insufficient.
+ProPresenter playback telemetry and Grass Valley T2 AMP timing are implemented. Validate the linked-clip countdown, pause, seek, and estimate fallback on the campus ProPresenter and physical T2. The automated T2 test uses a simulated AMP device.
 
 The candidate ProPresenter stage route is a web-page fill pointing at the campus `/display` URL. Actual second-foldback routing, embedded browser behavior, certificate trust and event-stream support need testing on current Mac and Windows installations. Direct TV mode must work when ProPresenter is closed.
 
@@ -141,10 +143,10 @@ Ethernet uses DHCP. Configure Wi-Fi locally using `sudo nmtui`. There is no SSH 
 
 ## Updates, rollback and release maintenance
 
-The default upstream is `CLAChurch/foldback-server`. Run updates manually outside gatherings. Public downloads need no campus GitHub token. For the current development prerelease:
+The default upstream is `CLAChurch/foldback-server`. Run updates manually outside gatherings. Public downloads need no campus GitHub token. On v0.4.4 or newer, use **Updates → Check for updates → Install update** in the producer panel. The console command for v0.5.0 is:
 
 ```sh
-sudo foldback-update --install v0.4.1
+sudo foldback-update --install v0.5.0
 ```
 
 Future stable releases use:
@@ -161,7 +163,7 @@ The 0.2.0 ISO predates the updater. Download the standalone `foldback-update`, `
 ```sh
 sha256sum --check SHA256SUMS
 sudo install -o root -g root -m 0755 foldback-update /usr/local/bin/foldback-update
-sudo foldback-update --archive ./foldback-server-0.4.1-update.tar.gz --manifest ./update.json
+sudo foldback-update --archive ./foldback-server-0.5.0-update.tar.gz --manifest ./update.json
 ```
 
 The updater validates archive paths/checksum, Node/data-schema compatibility and application tests under `foldback`; stops writers; snapshots private data; atomically selects a release; installs only allowed helpers/units; and checks `/api/health` for the expected version. A failed start restores old code and pre-update data. It preserves server environment, TLS identity and campus settings/credentials. Browser sessions must log in again.
@@ -182,7 +184,7 @@ To publish a future app update: bump `package.json`, update the changelog/docs a
 
 ## Installer artifacts and licensing
 
-The existing VM-validated ISO is `campus-foldback-0.2.0-debian13-amd64.iso` (818,216,960 bytes), SHA256:
+The current bootable ISO and matching release assets are attached to [v0.5.0](https://github.com/CLAChurch/foldback-server/releases/tag/v0.5.0). The original VM-validated ISO was `campus-foldback-0.2.0-debian13-amd64.iso` (818,216,960 bytes), SHA256:
 
 ```text
 9d70d04433ddc32211fd2072405d7e6898f7b00e2e7df0b5de6276156717f662
@@ -207,8 +209,8 @@ Before relying on the app in a gathering:
 1. Authenticate the corporate development environment freshly to the church GitHub owner/authorized identity. Read `README.md`, `docs/PCO-LIVE.md`, `docs/NEXT.md`, `docs/UPDATES.md` and `SECURITY.md` from the latest checkout.
 2. Run the suites and inspect GitHub CI/release results. Keep any newly discovered failure as an open issue or fix; do not replace real-account evidence with mocked-test claims.
 3. Connect PCO through the campus UI and validate the integration against a non-production plan/service time under the actual account. Never paste secrets into this document/chat or advance an operational gathering for a test.
-4. Implement optional ProPresenter playback telemetry with unambiguous media identity and test actual Mac/Windows stage web-fill routing.
+4. Validate ProPresenter playback and Mac/Windows stage web-fill routing. Test AMP on the physical T2 and record its model and firmware.
 5. Inventory and test one physical slim client at Abby (and Langley if available), including outputs, Wi-Fi and restart/network recovery.
-6. Once those pass, decide production-release readiness, promote an appropriate release to stable, and build/validate a new ISO when needed.
+6. Complete the first beta priorities and run the campus rehearsal in [the roadmap](NEXT.md) before deciding readiness for broader deployment.
 
-Keep the handoff and public status documentation current. The outstanding work is real-account/hardware validation and ProPresenter integration, not reimplementing the completed server, installer or updater.
+Use the roadmap as the source of truth for the beta order of work and campus validation.

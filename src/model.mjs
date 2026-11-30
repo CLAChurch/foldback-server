@@ -75,6 +75,17 @@ export function displayState(state, now = Date.now()) {
   };
 }
 
+export function preServiceCountdown(view, now = view.serverTime) {
+  const service = view.service;
+  if (service?.source !== 'pco' || service.currentItemId ||
+      !['waiting', 'other-service'].includes(service.status)) return null;
+  const cue = service.preServiceCue;
+  const startsAt = Date.parse(cue?.startsAt);
+  if (!Number.isFinite(startsAt)) return null;
+  const item = service.items.find(item => item.id === cue.itemId);
+  return { item, startsAt, remaining: Math.max(0, (startsAt - now) / 1000) };
+}
+
 export function clocks(view, now = view.serverTime) {
   const service = view.service;
   if (!service) return null;

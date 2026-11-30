@@ -22,3 +22,9 @@ html:has(.admin-body){scroll-behavior:auto}.admin-body{overflow:visible}
   .sidebar-bottom span,.sidebar-bottom strong{display:none}
   .sidebar-bottom button{padding:6px 0}
 }
+
+.preflight{margin-bottom:20px}
+.preflight dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:16px 24px;margin:14px 0 0}
+.preflight dt{font-size:.85rem;color:#c1c7cb}
+.preflight dd{margin:4px 0 0;overflow-wrap:anywhere}
+.preflight ul{margin:6px 0 0;padding-left:20px}
