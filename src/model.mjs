@@ -51,12 +51,18 @@ export function slideCueKey(service, link) {
       service.liveStart, link.address, link.presentationId, link.slideId]) : null;
 }
 
-export function serviceOnStage({ service, manualTakeover, slideStart, slideLinks, propresenter }) {
+export function slideCuesStarted(service, now = Date.now()) {
+  const startsAt = Date.parse(service?.scheduledStart);
+  return Number.isFinite(startsAt) && now >= startsAt;
+}
+
+export function serviceOnStage({ service, manualTakeover, slideStart, slideLinks, propresenter }, now = Date.now()) {
   if (service?.source !== 'pco') return service;
   if (manualTakeover) return { ...manualTakeover.service, connected: service.connected,
     lastSuccessAt: service.lastSuccessAt, syncMessage: service.syncMessage };
   const link = slideLinks?.[overrideKey(service.id, service.currentItemId)];
   if (slideStart?.key && slideStart.key === slideCueKey(service, link) &&
+      slideCuesStarted(service, now) && slideCuesStarted(service, Date.parse(slideStart.at)) &&
       link.address === `http://${propresenter?.host}:${propresenter?.port}`) {
     return { ...service, liveStart: slideStart.at, slideTriggered: true };
   }
@@ -91,7 +97,7 @@ export function activeStageMessage(state, now = Date.now()) {
 }
 
 export function displayState(state, now = Date.now()) {
-  const service = serviceOnStage(state);
+  const service = serviceOnStage(state, now);
   const message = activeStageMessage(state, now);
   return {
     configured: Boolean(state.auth), serverTime: now,

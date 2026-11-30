@@ -141,7 +141,7 @@ Open **Rehearsal** in the producer menu. Choose **Load selected gathering** to c
 
 ## Link ProPresenter slides
 
-Put the intended slide on ProPresenter's presentation layer, then select **Link active slide** on the corresponding running-order item. A subsequent activation of that slide during its PCO item starts Foldback's local timer. Planning Center continues to supply the active item and the default start before a linked slide is observed.
+Put the intended slide on ProPresenter's presentation layer, then select **Link active slide** on the corresponding running-order item. A subsequent activation of that slide during its PCO item starts Foldback's local timer. Planning Center continues to supply the active item and the default start before a linked slide is observed. Slide timing and armed advancement begin at the selected gathering’s scheduled start. When the window opens, the first slide Foldback sees becomes the baseline. Advance or re-cue a linked slide after that point to trigger it.
 
 To use ProPresenter cues to advance PCO Live, open a live gathering, put a slide on the presentation layer, and use **Advance PCO Live from ProPresenter → Arm for this gathering**. A newly activated slide can advance the exact next included item only after Foldback checks the selected gathering, the current and next PCO cues, and Live control permission. Use **Disarm** before switching back to a producer calling the order in Planning Center. Foldback disarms if the advance cannot be confirmed. This flow uses simulated PCO and ProPresenter responses in tests. Verify it on a test gathering at the campus before use.
 

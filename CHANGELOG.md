@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.8 — Slide cues wait for service time
+
+- Ignore rehearsal slide changes before the selected gathering’s scheduled start. A slide already on screen at start time becomes the baseline for future cue changes.
+
 ## 0.5.7 — Rehearsal preview
 
 - Give producers a separate rehearsal tab for stepping through a copy of the selected order, reviewing video and slide links, and testing stage messages and text overflow.

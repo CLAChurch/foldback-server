@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, createDisplayHandler } from '../src/server.mjs';
 import { Store } from '../src/store.mjs';
-import { activeStageMessage, clocks } from '../src/model.mjs';
+import { activeStageMessage, clocks, slideCueKey } from '../src/model.mjs';
 import { PcoFixture, SELECTION } from './fixtures/pco.mjs';
 
 async function setup(t, options = {}) {
@@ -758,13 +758,16 @@ test('links a stable active ProPresenter slide to an item without changing its t
 
 test('slide timing stays local by default and armed advancement requires the confirmed PCO next cue', async t => {
   const fixture = new PcoFixture();
-  fixture.now = Date.now();
+  const scheduledStart = Date.now() - 1000;
+  fixture.now = scheduledStart - 20000;
+  fixture.times[0].attributes.starts_at = new Date(scheduledStart).toISOString();
   fixture.advance('301', fixture.now - 20000);
   const presentation = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5a';
   const ids = ['1c43092a-b254-45f0-8f8a-9a8fee26f4d0', '1c43092a-b254-45f0-8f8a-9a8fee26f4d1',
     '1c43092a-b254-45f0-8f8a-9a8fee26f4d2', '1c43092a-b254-45f0-8f8a-9a8fee26f4d3'];
   let index = 0;
   let commandCount = 0;
+  let slideReads = 0;
   let permission = true;
   let failPost = false;
   let remoteNext = '302';
@@ -787,6 +790,7 @@ test('slide timing stays local by default and armed advancement requires the con
       return new Response(null, { status: 204 });
     },
     proPresenterFetch: async (url, options) => {
+      slideReads++;
       assert.equal(options.method, 'GET');
       const path = new URL(url).pathname;
       if (path === '/v1/presentation/slide_index') return Response.json({ presentation_index: {
@@ -811,6 +815,35 @@ test('slide timing stays local by default and armed advancement requires the con
   await addLink('1', 1);
   await addLink('2', 2);
   await addLink('3', 3);
+  const readsAfterLinking = slideReads;
+  const earlyArm = await post('slide-advance/arm', selection);
+  assert.equal(earlyArm.status, 200);
+  assert.equal(earlyArm.body.timerDiagnostics.slideAdvance.waitingForStart, true);
+  index = 1;
+  await app.slides.poll();
+  index = 2;
+  fixture.now = scheduledStart - 1;
+  await app.live.poll();
+  await app.slides.poll();
+  assert.equal(slideReads, readsAfterLinking);
+  assert.equal(commandCount, 0);
+  assert.equal(app.store.state.slideStart, undefined);
+
+  fixture.now = scheduledStart;
+  await app.live.poll();
+  await app.slides.poll(); // The pre-service slide is only the first post-start observation.
+  await app.slides.poll();
+  assert.equal(commandCount, 0);
+  assert.equal(app.slides.info().armed, true);
+  assert.equal(app.slides.info().waitingForStart, false);
+  assert.equal(app.store.state.slideStart, undefined);
+  await post('slide-advance/disarm', {});
+  app.store.update(state => {
+    const link = state.slideLinks[state.service.id + ':1'];
+    state.slideStart = { key: slideCueKey(state.service, link), at: new Date(scheduledStart - 1).toISOString() };
+  });
+  assert.equal((await send('/api/display')).body.service.slideTriggered, undefined);
+
   index = 0;
   await app.slides.poll();
   index = 1;
@@ -871,4 +904,11 @@ test('slide timing stays local by default and armed advancement requires the con
   assert.equal(commandCount, 2);
   assert.equal(app.slides.info().armed, false);
   assert.equal(fixture.current, '302');
+
+  fixture.now += 11000;
+  fixture.times[0].attributes.starts_at = null;
+  await app.live.poll();
+  assert.equal(app.slides.info().ready, false);
+  assert.equal((await post('slide-advance/arm', selection)).status, 409);
+  assert.equal(commandCount, 2);
 });

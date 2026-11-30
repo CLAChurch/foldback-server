@@ -579,7 +579,9 @@ function showTimerDiagnostics(details) {
   document.querySelector('#slide-advance').hidden = data.service?.source !== 'pco';
   document.querySelector('#slide-advance-status').textContent = advance?.pending
     ? 'Waiting for Planning Center to confirm the cue.'
-    : advance?.message || 'Off. Arm this only when the slide operator will advance Planning Center Live.';
+    : advance?.waitingForStart
+      ? `${advance.armed ? 'Armed. ' : ''}Slide cues become active at ${localTime(Date.parse(advance.scheduledStart), data.settings.timezone)}.`
+      : advance?.message || 'Off. Arm this only when the slide operator will advance Planning Center Live.';
   const arm = document.querySelector('#slide-advance-arm');
   arm.hidden = Boolean(advance?.armed);
   arm.disabled = !advance?.ready || advance.pending;

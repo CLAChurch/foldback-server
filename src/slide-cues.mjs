@@ -1,4 +1,4 @@
-import { overrideKey, pcoFresh, slideCueKey } from './model.mjs';
+import { overrideKey, pcoFresh, slideCueKey, slideCuesStarted } from './model.mjs';
 
 const observationFor = (key, slide) => JSON.stringify([key, slide.presentationId, slide.slideId]);
 const matches = (slide, link) => slide && link &&
@@ -31,13 +31,17 @@ export class SlideCues {
     const nextId = service.items[index + 1]?.id;
     const link = getLink(service.currentItemId);
     const nextLink = getLink(nextId);
-    const key = JSON.stringify([service.id, service.timeId, address]);
+    const key = JSON.stringify([service.id, service.timeId, service.scheduledStart, address]);
     return { service, address, key, link, nextId, nextLink };
   }
 
   info() {
-    return { armed: Boolean(this.armed), ready: Boolean(this.context()), message: this.message ?? '',
-      pending: Boolean(this.pending) };
+    const service = this.store.state.service;
+    const startsAt = Date.parse(service?.scheduledStart);
+    return { armed: Boolean(this.armed), ready: Number.isFinite(startsAt) && Boolean(this.context()),
+      scheduledStart: Number.isFinite(startsAt) ? service.scheduledStart : null,
+      waitingForStart: Number.isFinite(startsAt) && !slideCuesStarted(service, this.now()),
+      message: this.message ?? '', pending: Boolean(this.pending) };
   }
 
   async arm(body, canArm) {
@@ -45,16 +49,21 @@ export class SlideCues {
     if (this.pending || this.arming || this.armed) conflict('Slide advancement is already armed or changing.');
     if (!context || context.service.id !== body.serviceId || context.service.timeId !== body.timeId ||
         !this.live.ready()) conflict('Select a live gathering and connect ProPresenter before arming slide advancement.');
+    if (!Number.isFinite(Date.parse(context.service.scheduledStart))) conflict('This gathering has no scheduled start for slide advancement.');
     const attempt = {};
     this.arming = attempt;
     try {
-      let slide;
-      try { slide = await this.propresenter.activeSlide(context.address); }
-      catch { conflict('Could not read the current ProPresenter slide. Check the connection.'); }
+      let baseline = null;
+      if (slideCuesStarted(context.service, this.now())) {
+        let slide;
+        try { slide = await this.propresenter.activeSlide(context.address); }
+        catch { conflict('Could not read the current ProPresenter slide. Check the connection.'); }
+        if (!slide) conflict('Put a slide on the ProPresenter presentation layer before arming.');
+        baseline = { key: context.key, observation: observationFor(context.key, slide) };
+      }
       if (this.arming !== attempt || !canArm() || this.context()?.key !== context.key) conflict('The armed gathering or producer session changed.');
-      if (!slide) conflict('Put a slide on the ProPresenter presentation layer before arming.');
       this.armed = { key: context.key };
-      this.baseline = { key: context.key, observation: observationFor(context.key, slide) };
+      this.baseline = slideCuesStarted(context.service, this.now()) ? baseline : null;
       this.message = 'Armed for this gathering. A linked slide can advance its exact next PCO Live item.';
     } finally {
       if (this.arming === attempt) this.arming = null;
@@ -75,14 +84,20 @@ export class SlideCues {
     const context = this.context();
     const armed = this.armed;
     if (armed && context?.key !== armed.key) this.disarm('Disarmed because the gathering or a connection changed.');
-    if (!context || (!context.link && !this.armed)) { this.baseline = null; return; }
+    if (!context || !slideCuesStarted(context.service, this.now()) || (!context.link && !this.armed)) {
+      this.baseline = null;
+      return;
+    }
     const armedAtRead = this.armed;
     this.busy = true;
     try {
       const slide = await this.propresenter.activeSlide(context.address);
       if (this.closed || this.armed !== armedAtRead) return;
       const latest = this.context();
-      if (latest?.key !== context.key) return;
+      if (latest?.key !== context.key || !slideCuesStarted(latest.service, this.now())) {
+        this.baseline = null;
+        return;
+      }
       if (!slide) { this.baseline = null; return; }
       const observation = observationFor(latest.key, slide);
       const previous = this.baseline;
@@ -93,8 +108,10 @@ export class SlideCues {
 
       const { service, link, nextLink, nextId } = latest;
       const onCurrent = slideCueKey(service, link);
-      if (matches(slide, link) && onCurrent && this.store.state.slideStart?.key !== onCurrent) {
-        this.store.update(state => { state.slideStart = { key: onCurrent, at: new Date().toISOString() }; });
+      const recorded = this.store.state.slideStart;
+      const alreadyStarted = recorded?.key === onCurrent && slideCuesStarted(service, Date.parse(recorded.at));
+      if (matches(slide, link) && onCurrent && !alreadyStarted) {
+        this.store.update(state => { state.slideStart = { key: onCurrent, at: new Date(this.now()).toISOString() }; });
         this.publish?.();
       }
       if (!armedAtRead || !matches(slide, nextLink)) return;
@@ -107,7 +124,8 @@ export class SlideCues {
         const stillArmed = () => {
           if (this.closed || this.armed !== armedAtRead) return false;
           const current = this.context();
-          return current?.key === latest.key && current.service.activeItemTimeId === service.activeItemTimeId &&
+          return current?.key === latest.key && slideCuesStarted(current.service, this.now()) &&
+            current.service.activeItemTimeId === service.activeItemTimeId &&
             current.service.liveStart === service.liveStart && current.nextId === nextId && matches(slide, current.nextLink);
         };
         const verifySlide = async () => stillArmed() && matches(await this.propresenter.activeSlide(latest.address), nextLink);
