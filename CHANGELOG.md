@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3 — ProPresenter library picker
+
+- Load named ProPresenter libraries and filter playlists by the presentations they reference.
+- Refresh playlist choices in the picker and report unavailable catalogs while keeping the other source selectable.
+
 ## 0.6.2 — Staged application updates
 
 - Offer the next required intermediate release in the producer panel when a future app update declares a prerequisite.

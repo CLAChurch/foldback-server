@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Current prerelease is v0.6.2.** It adds support for installing future application updates in prerequisite order. The remaining work before beta is to run the release through a full gathering on campus hardware.
+**Current app prerelease is v0.6.3.** It adds named ProPresenter libraries to the video picker. The remaining work before beta is to run the release through a full gathering on campus hardware.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -31,9 +31,9 @@ The server works independently of the Mac or Windows machine running ProPresente
 
 ## Releases
 
-The v0.6.2 prerelease includes a bootable Debian 13 amd64 ISO for a fresh installation and a versioned app update for existing appliances. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.2 release assets](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
+The v0.6.3 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.3 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.3 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.3) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
 
-The tag workflow stages the application update in a GitHub draft. Maintainers build and validate the ISO from the same tag and attach it with matching sources, checksums and notices before publishing.
+The tag workflow stages the application update in a GitHub draft. For releases that include an installer, maintainers validate the matching ISO and attach it with sources, checksums and notices before publishing.
 
 ## Install on a mini PC
 
@@ -81,7 +81,7 @@ On an appliance with the updater installed:
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check
-sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.2
+sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.3
 sudo foldback-update --rollback
 ```
 
@@ -153,7 +153,7 @@ To use ProPresenter cues to advance PCO Live, open a live gathering, put a slide
 
 1. On the ProPresenter computer, open **Settings → Network**, enable **Network**, and note its private IPv4 address and HTTP API port.
 2. In Foldback, open **Connections → ProPresenter playback**, enter that address and port, choose **Save connection**, then **Test connection**.
-3. Flag the matching running-order item as **Video** and select **ProPresenter**. In the clip picker, use **Library → Playlist → Item**. **Presentation playlists** is the default library source and includes the regular ProPresenter playlists and folder names. **Media Bin** lists only its media playlists. Select **Link selected video** to save the clip. For a clip attached to a slide, play it on the presentation layer and use **Link playing video**.
+3. Flag the matching running-order item as **Video** and select **ProPresenter**. In the clip picker, choose **Presentation playlists** as the source, then pick a named **Library**, **Playlist** and **Item**. A library shows playlists that reference at least one of its presentations. Use **All libraries** for playlists that contain only videos or other media, or switch the source to **Media Bin** to browse its own playlists. Select **Link selected video** to save the clip. For a clip attached to a slide, play it on the presentation layer and use **Link playing video**.
 
 When the linked clip is playing or paused during that item, the display uses the clip's duration and transport position for **Video remaining**. If the clip is unavailable, unrelated or ambiguous, **Video estimate** resumes from the item's original Planning Center Live start and planned duration. **Estimate only** remains available for external players. The connection reads playback even when the producer panel is closed, and it works with either direct TV output or ProPresenter display routing. [Renewed Vision network setup](https://support.renewedvision.com/hc/en-us/articles/6024791423763-Connecting-to-ProPresenter-Control) · [ProPresenter API](https://openapi.propresenter.com/)
 

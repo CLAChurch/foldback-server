@@ -1,8 +1,8 @@
-## Foldback Server v0.6.2 — Staged application updates
+## Foldback Server v0.6.3 — ProPresenter library picker
 
-- When a future update requires an intermediate release, the producer panel offers the next required step. Each installation completes its health check before the next step is offered.
-- The appliance updater enforces prerequisite versions for GitHub and offline packages. This release can be installed directly from v0.4.4.
+- In the ProPresenter video picker, choose **Presentation playlists → Library → Playlist → Item**. Pick **All libraries** to see playlists that contain only media.
+- Use **Refresh playlists** to reload the library and playlist choices. The picker identifies unavailable catalogs and keeps the other source available.
 
-On an existing appliance, open **Updates → Check for updates → Install update** outside service time. A direct v0.4.4 upgrade and rollback were tested in a disposable appliance VM.
+On an existing appliance, open **Updates → Check for updates → Install update** outside service time.
 
-For a fresh installation, download the Debian 13 amd64 ISO and verify it with **ISO-SHA256SUMS**. The ISO retains BIOS, UEFI and Secure Boot support. The matching source and build archives are included.
+For a fresh installation, use the [v0.6.2 installer ISO](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) and install this app update after setup.

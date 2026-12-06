@@ -321,7 +321,7 @@ function renderAdmin() {
   proForm.querySelector('[data-test-pro]').onclick = event => action(event.currentTarget, async () => {
     proStatus.textContent = '';
     await api('/api/propresenter/test', {});
-    proStatus.textContent = 'Connected to the ProPresenter API.';
+    proStatus.textContent = 'ProPresenter API is reachable. Open the video picker to check playlists.';
   });
   proForm.querySelector('[data-remove-pro]').onclick = () => saveProSettings('', 0)
     .catch(error => toast(error.message, true));

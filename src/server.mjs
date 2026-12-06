@@ -376,12 +376,18 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       } else if (path === '/api/propresenter/test') {
         await propresenter.test();
         return json(response, { ok: true });
-      } else if (path === '/api/propresenter/playlists' || path === '/api/propresenter/clips') {
+      } else if (['/api/propresenter/playlists', '/api/propresenter/clips', '/api/propresenter/libraries',
+        '/api/propresenter/library-playlists'].includes(path)) {
         const address = propresenter.address();
-        const choices = path.endsWith('/playlists')
-          ? await propresenter.playlists(address) : await propresenter.clips(address, body.playlistId, body.library);
+        let result;
+        if (path.endsWith('/playlists')) result = await propresenter.playlists(address);
+        else if (path.endsWith('/libraries')) result = {
+          choices: (await propresenter.presentationLibraries(address)).map(({ id, name }) => ({ id, name })),
+        };
+        else if (path.endsWith('/library-playlists')) result = await propresenter.libraryPlaylists(address, body.libraryId);
+        else result = { choices: await propresenter.clips(address, body.playlistId, body.library) };
         if (address !== propresenter.address()) fail(409, 'The connection changed. Open the video picker again.');
-        return json(response, { choices });
+        return json(response, result);
       } else if (path === '/api/grass-valley-t2/settings') {
         const host = text(body.host, 15);
         const config = host ? t2Settings(host, body.channel, body.frameRate) : null;

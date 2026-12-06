@@ -291,6 +291,7 @@ test('ProPresenter can link a specific video and falls back for other media or a
       const { pathname: path, searchParams } = new URL(url);
       if (offline) throw new Error('network failure');
       if (path === '/version') return Response.json({ api_version: 'v1' });
+      if (path === '/v1/playlist/focused') return new Response(null, { status: 404 });
       if (path === '/v1/playlists') return Response.json([{
         id: { name: 'Gatherings' }, type: 'group', playlists: [{
           id: { uuid: presentationId, name: 'Sunday Presentation' }, type: 'playlist',
@@ -340,6 +341,7 @@ test('ProPresenter can link a specific video and falls back for other media or a
     { id: presentationId, name: 'Gatherings / Sunday Presentation', library: 'presentation' },
     { id: playlistId, name: 'Sunday / Service clips', library: 'media' },
   ]);
+  assert.deepEqual(playlists.body.unavailable, []);
   assert.equal((await send('/api/propresenter/clips', { playlistId: 'active/trigger' }, cookie)).status, 400);
   const clips = await send('/api/propresenter/clips', { playlistId }, cookie);
   assert.deepEqual(clips.body.choices, [{ mediaId, name: 'Welcome video', duration: 120 }]);
@@ -407,6 +409,104 @@ test('ProPresenter can link a specific video and falls back for other media or a
   await send('/api/auth/logout', {}, cookie);
   assert.equal(clocks(await display()).label, 'Video remaining');
   assert.ok(calls.every(url => url.startsWith('http://172.16.50.30:50001/')));
+});
+
+test('ProPresenter reads playlist catalogs independently and refreshes the selected presentation playlist', async t => {
+  const mediaId = 'c49a250a-3e32-4c26-a220-46d6596426b5';
+  const standard = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5a';
+  const focusedId = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5b';
+  let listStatus = 404;
+  let focus = false;
+  let mediaStatus = 200;
+  const { send, auth } = await setup(t, { proPresenterFetch: async (url, options) => {
+    assert.equal(options.method, 'GET');
+    assert.equal(options.redirect, 'error');
+    switch (new URL(url).pathname) {
+      case '/version': return Response.json({ api_version: 'v1' });
+      case '/v1/playlists': return listStatus === 200 ? Response.json([{
+        type: 'group', id: { name: 'Sunday' }, children: [{
+          type: 'playlist', id: { uuid: standard, name: 'Service' },
+        }],
+      }]) : new Response(null, { status: listStatus });
+      case '/v1/media/playlists': return mediaStatus === 200 ? Response.json([{
+        type: 'playlist', id: { uuid: mediaId, name: 'Media' },
+      }]) : new Response(null, { status: mediaStatus });
+      case '/v1/playlist/focused': return Response.json({
+        playlist: focus ? { uuid: focusedId, name: 'Planning Center service' } : null,
+      });
+      case `/v1/playlist/${focusedId}`: return new Response(null, { status: 404 });
+      default: assert.fail(`Unexpected ProPresenter request to ${url}`);
+    }
+  } });
+  const cookie = await auth();
+  await send('/api/propresenter/settings', { host: '172.16.50.30', port: 50001 }, cookie);
+  assert.equal((await send('/api/propresenter/test', {}, cookie)).status, 200);
+  const playlists = async () => (await send('/api/propresenter/playlists', {}, cookie)).body;
+  assert.deepEqual(await playlists(), {
+    choices: [{ id: mediaId, name: 'Media', library: 'media' }], unavailable: ['presentation'],
+  });
+  focus = true;
+  const refreshed = await playlists();
+  assert.deepEqual(refreshed.unavailable, ['presentation']);
+  assert.deepEqual(refreshed.choices[0], {
+    id: focusedId, name: 'Planning Center service (selected in ProPresenter)', library: 'presentation',
+  });
+  const contents = await send('/api/propresenter/clips', { playlistId: focusedId, library: 'presentation' }, cookie);
+  assert.equal(contents.status, 502);
+  assert.match(contents.body.error, /Link playing video/);
+
+  listStatus = 200;
+  mediaStatus = 503;
+  const recovered = await playlists();
+  assert.deepEqual(recovered.unavailable, ['media']);
+  assert.deepEqual(recovered.choices.map(({ name }) => name), [
+    'Sunday / Service', 'Planning Center service (selected in ProPresenter)',
+  ]);
+});
+
+test('ProPresenter filters presentation playlists by the chosen library’s presentation IDs', async t => {
+  const east = 'c49a250a-3e32-4c26-a220-46d6596426b5';
+  const west = 'c49a250a-3e32-4c26-a220-46d6596426b6';
+  const eastSong = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5a';
+  const westSong = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5b';
+  const local = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5c';
+  const shared = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5d';
+  const unassigned = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5e';
+  const { send, auth } = await setup(t, { proPresenterFetch: async (url, options) => {
+    assert.equal(options.method, 'GET');
+    const { pathname, search } = new URL(url);
+    const choice = (uuid, name) => ({ type: 'playlist', id: { uuid, name } });
+    const presentation = uuid => ({ type: 'presentation', presentation_info: { presentation_uuid: uuid } });
+    switch (pathname) {
+      case '/v1/libraries': return Response.json([
+        { id: { uuid: east, name: 'East Campus', index: 0 } },
+        { id: { uuid: west, name: 'West Campus', index: 1 } },
+      ]);
+      case '/v1/playlists': return Response.json([
+        choice(local, 'West Sunday'), choice(shared, 'Joint service'), choice(unassigned, 'Video-only playlist'),
+      ]);
+      case '/v1/playlist/focused': return new Response(null, { status: 404 });
+      case '/v1/library/0': case '/v1/library/1':
+        assert.equal(search, '?chunked=false');
+        return Response.json({ updateType: 'all', items: [{ uuid: pathname.endsWith('/0') ? eastSong : westSong }] });
+      case `/v1/playlist/${local}`: return Response.json({ items: [presentation(westSong)] });
+      case `/v1/playlist/${shared}`: return Response.json({ items: [presentation(eastSong.toUpperCase()), presentation(westSong)] });
+      case `/v1/playlist/${unassigned}`: return Response.json({ items: [{ type: 'media', target_uuid: eastSong }] });
+      default: assert.fail(`Unexpected ProPresenter request to ${url}`);
+    }
+  } });
+  const cookie = await auth();
+  await send('/api/propresenter/settings', { host: '172.16.50.30', port: 50001 }, cookie);
+  const libraries = await send('/api/propresenter/libraries', {}, cookie);
+  assert.deepEqual(libraries.body.choices, [{ id: east, name: 'East Campus' }, { id: west, name: 'West Campus' }]);
+  const playlists = id => send('/api/propresenter/library-playlists', { libraryId: id }, cookie);
+  assert.equal((await playlists('active/trigger')).status, 400);
+  assert.equal((await playlists(westSong)).status, 409);
+  const eastResult = await playlists(east);
+  assert.equal(eastResult.status, 200);
+  assert.equal(eastResult.body.incomplete, false);
+  assert.deepEqual(eastResult.body.choices.map(({ id }) => id), [shared]);
+  assert.deepEqual((await playlists(west)).body.choices.map(({ id }) => id), [local, shared]);
 });
 
 test('Grass Valley T2 reads the linked clip over AMP and falls back if it changes or disconnects', async t => {

@@ -4,11 +4,13 @@ import { itemOverride, pcoFresh, serviceOnStage } from './model.mjs';
 const CURRENT = '/v1/transport/presentation/current';
 const POSITION = '/v1/transport/presentation/time';
 const LIBRARIES = Object.freeze({
-  presentation: { list: '/v1/playlists', items: '/v1/playlist/', children: 'playlists' },
-  media: { list: '/v1/media/playlists', items: '/v1/media/playlist/', children: 'children' },
+  presentation: { list: '/v1/playlists', items: '/v1/playlist/' },
+  media: { list: '/v1/media/playlists', items: '/v1/media/playlist/' },
 });
 const POLL_MS = 1000;
 const REQUEST_MS = 2000;
+const CATALOG_MS = 5000;
+const CATALOG_LIMIT = 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const fail = (message, status) => Object.assign(new Error(message), { status });
 
@@ -93,34 +95,86 @@ export class ProPresenter {
   async catalog(address, path, signal) {
     if (!address) throw fail('Save the ProPresenter IP address and port first.', 400);
     try {
-      return await this.read(address, path, signal, 262144);
+      return await this.read(address, path, signal, CATALOG_LIMIT);
     } catch {
-      throw fail('Could not load the ProPresenter media library. Check its network connection.', 502);
+      throw fail('Could not read this playlist from ProPresenter. Refresh the picker and try again.', 502);
     }
   }
 
-  async playlists(address) {
-    const signal = this.signal();
-    const groups = await Promise.all(Object.entries(LIBRARIES).map(async ([library, paths]) => {
-      const result = await this.catalog(address, paths.list, signal);
-      if (result === null) return [];
-      if (!Array.isArray(result)) throw fail('ProPresenter returned an invalid playlist list.', 502);
+  async presentationLibraries(address) {
+    const result = await this.catalog(address, '/v1/libraries', AbortSignal.any([this.stopped.signal, AbortSignal.timeout(CATALOG_MS)]));
+    if (!Array.isArray(result)) throw fail('ProPresenter did not return its presentation libraries.', 502);
+    return result.flatMap(entry => {
+      const id = entry?.id;
+      if (typeof id?.uuid !== 'string' || !UUID.test(id.uuid) || typeof id.name !== 'string') return [];
+      const index = Number.isSafeInteger(id.index) && id.index >= 0 ? id.index : id.uuid;
+      return [{ id: id.uuid.toLowerCase(), name: id.name.slice(0, 160), index }];
+    });
+  }
+
+  async playlists(address, onlyLibrary) {
+    if (!address) throw fail('Save the ProPresenter IP address and port first.', 400);
+    const signal = AbortSignal.any([this.stopped.signal, AbortSignal.timeout(CATALOG_MS)]);
+    const focused = this.catalog(address, '/v1/playlist/focused', this.signal()).catch(() => null);
+    const sources = onlyLibrary ? [[onlyLibrary, LIBRARIES[onlyLibrary]]] : Object.entries(LIBRARIES);
+    const groups = await Promise.all(sources.map(async ([library, paths]) => {
+      const result = await this.catalog(address, paths.list, signal).catch(() => null);
       const playlists = new Map();
-      const visit = (nodes, folder = '') => {
+      const visit = (nodes, folder = '', depth = 0) => {
+        if (depth > 32) return;
         for (const node of nodes) {
           const { uuid, name } = node?.id ?? {};
           const label = [folder, typeof name === 'string' ? name.slice(0, 160) : 'Untitled'].filter(Boolean).join(' / ').slice(-320);
-          const children = node?.[paths.children];
-          if (node?.type === 'group' && Array.isArray(children)) visit(children, label);
-          if (node?.type === 'playlist' && typeof uuid === 'string' && UUID.test(uuid)) {
+          const children = [node?.playlists, node?.children].filter(Array.isArray);
+          for (const entries of children) visit(entries, label, depth + 1);
+          if (node?.type !== 'group' && !children.some(entries => entries.length) &&
+              typeof uuid === 'string' && UUID.test(uuid) && (library === 'presentation' || node.type === 'playlist')) {
             playlists.set(uuid.toLowerCase(), { id: uuid, name: label, library });
           }
         }
       };
-      visit(result);
-      return [...playlists.values()];
+      if (Array.isArray(result)) visit(result);
+      if (library === 'presentation') {
+        const { uuid, name } = (await focused)?.playlist ?? {};
+        if (typeof uuid === 'string' && UUID.test(uuid) && !playlists.has(uuid.toLowerCase())) {
+          playlists.set(uuid.toLowerCase(), { id: uuid,
+            name: `${typeof name === 'string' ? name.slice(0, 160) : 'Playlist'} (selected in ProPresenter)`, library });
+        }
+      }
+      return { choices: [...playlists.values()], unavailable: Array.isArray(result) ? [] : [library] };
     }));
-    return groups.flat();
+    return { choices: groups.flatMap(group => group.choices), unavailable: groups.flatMap(group => group.unavailable) };
+  }
+
+  async libraryPlaylists(address, libraryId) {
+    if (typeof libraryId !== 'string' || !UUID.test(libraryId)) throw fail('Choose a ProPresenter library.', 400);
+    const [libraries, catalog] = await Promise.all([
+      this.presentationLibraries(address), this.playlists(address, 'presentation'),
+    ]);
+    const library = libraries.find(choice => choice.id === libraryId.toLowerCase());
+    if (!library) throw fail('This library is no longer available. Refresh the picker.', 409);
+    const signal = AbortSignal.any([this.stopped.signal, AbortSignal.timeout(12000)]);
+    const contents = await this.catalog(address, `/v1/library/${library.index}?chunked=false`, signal);
+    if (!Array.isArray(contents?.items)) throw fail('ProPresenter did not return the selected library’s presentations.', 502);
+    const ids = new Set(contents.items.flatMap(item => typeof item?.uuid === 'string' && UUID.test(item.uuid)
+      ? [item.uuid.toLowerCase()] : []));
+    const entries = catalog.choices.entries();
+    const matched = new Set();
+    let incomplete = catalog.unavailable.length > 0;
+    if (ids.size) {
+      await Promise.all(Array.from({ length: Math.min(4, catalog.choices.length) }, async () => {
+        for (const [index, playlist] of entries) {
+          if (signal.aborted) { incomplete = true; break; }
+          const result = await this.catalog(address, LIBRARIES.presentation.items + playlist.id, signal).catch(() => null);
+          if (!Array.isArray(result?.items)) { incomplete = true; continue; }
+          if (result.items.some(item => {
+            const uuid = item?.presentation_info?.presentation_uuid ?? item?.target_uuid;
+            return item?.type === 'presentation' && typeof uuid === 'string' && ids.has(uuid.toLowerCase());
+          })) matched.add(index);
+        }
+      }));
+    }
+    return { choices: catalog.choices.filter((_, index) => matched.has(index)), incomplete };
   }
 
   async clips(address, playlistId, library = 'media') {
@@ -129,10 +183,13 @@ export class ProPresenter {
       throw fail('Choose a ProPresenter playlist.', 400);
     }
     const path = LIBRARIES[library].items + playlistId;
-    const signal = AbortSignal.any([this.stopped.signal, AbortSignal.timeout(5000)]);
+    const signal = AbortSignal.any([this.stopped.signal, AbortSignal.timeout(CATALOG_MS)]);
     const clips = new Map();
     for (let start = 0; start < 2000; start += 100) {
       const result = await this.catalog(address, library === 'media' ? `${path}?start=${start}` : path, signal);
+      if (result === null && library === 'presentation') {
+        throw fail('ProPresenter did not expose the items for this playlist. Use Link playing video when the video is running in ProPresenter.', 502);
+      }
       if (!Array.isArray(result?.items)) throw fail('ProPresenter did not return the selected playlist.', 502);
       for (const item of result.items) {
         const clip = catalogClip(item, library);
