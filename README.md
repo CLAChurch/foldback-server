@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Current app prerelease is v0.6.3.** It adds named ProPresenter libraries to the video picker. The remaining work before beta is to run the release through a full gathering on campus hardware.
+**Current app prerelease is v0.6.4.** It adds a ProPresenter slide selector, pre-service video timing, and protection against PCO timer edits interrupting linked video playback. The remaining work before beta is to run the release through a full gathering on campus hardware.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -31,7 +31,7 @@ The server works independently of the Mac or Windows machine running ProPresente
 
 ## Releases
 
-The v0.6.3 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.3 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.3 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.3) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
+The v0.6.4 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.4 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.4 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.4) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
 
 The tag workflow stages the application update in a GitHub draft. For releases that include an installer, maintainers validate the matching ISO and attach it with sources, checksums and notices before publishing.
 
@@ -81,7 +81,7 @@ On an appliance with the updater installed:
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check
-sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.3
+sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.4
 sudo foldback-update --rollback
 ```
 
@@ -147,7 +147,9 @@ Open **Rehearsal** in the producer menu. Choose **Load selected gathering** to c
 
 Put the intended slide on ProPresenter's presentation layer, then select **Link active slide** on the corresponding running-order item. A subsequent activation of that slide during its PCO item starts Foldback's local timer. Planning Center continues to supply the active item and the default start before a linked slide is observed. Slide timing and armed advancement begin at the selected gathering’s scheduled start. Armed advancement can catch the first new slide up to three seconds after the scheduled start if Foldback saw a different slide within the three seconds before start. A slide held from rehearsal stays the baseline. If Foldback has no recent pre-start observation, advance or re-cue the linked slide after the baseline is set.
 
-To use ProPresenter cues to advance PCO Live, open a live gathering, put a slide on the presentation layer, and use **Advance PCO Live from ProPresenter → Arm for this gathering**. A newly activated slide can advance the exact next included item only after Foldback checks the selected gathering, the current and next PCO cues, and Live control permission. Use **Disarm** before switching back to a producer calling the order in Planning Center. Foldback disarms if the advance cannot be confirmed. This flow uses simulated PCO and ProPresenter responses in tests. Verify it on a test gathering at the campus before use.
+To prepare slide-driven advancement, open **Advance PCO Live from ProPresenter → Arm for this gathering**. This opens the selector. Select a presentation in ProPresenter, use **Refresh slides** when switching presentations, and choose a **PCO running-order item** and a **ProPresenter slide**. Click **Save slide link** for each pair. If ProPresenter omits the slide ID, put the selected slide on the presentation layer so Foldback can verify it. Then click **Confirm and arm** when the selected gathering is live.
+
+A newly activated linked slide can advance the exact next included item after Foldback checks the selected gathering, the current and next PCO cues, and Live control permission. Use **Disarm** before switching back to a producer calling the order in Planning Center. Foldback disarms if the advance cannot be confirmed. This flow uses simulated PCO and ProPresenter responses in tests. Verify it on a test gathering at the campus before use.
 
 ## Connect ProPresenter video timing
 
@@ -156,6 +158,12 @@ To use ProPresenter cues to advance PCO Live, open a live gathering, put a slide
 3. Flag the matching running-order item as **Video** and select **ProPresenter**. In the clip picker, choose **Presentation playlists** as the source, then pick a named **Library**, **Playlist** and **Item**. A library shows playlists that reference at least one of its presentations. Use **All libraries** for playlists that contain only videos or other media, or switch the source to **Media Bin** to browse its own playlists. Select **Link selected video** to save the clip. For a clip attached to a slide, play it on the presentation layer and use **Link playing video**.
 
 When the linked clip is playing or paused during that item, the display uses the clip's duration and transport position for **Video remaining**. If the clip is unavailable, unrelated or ambiguous, **Video estimate** resumes from the item's original Planning Center Live start and planned duration. **Estimate only** remains available for external players. The connection reads playback even when the producer panel is closed, and it works with either direct TV output or ProPresenter display routing. [Renewed Vision network setup](https://support.renewedvision.com/hc/en-us/articles/6024791423763-Connecting-to-ProPresenter-Control) · [ProPresenter API](https://openapi.propresenter.com/)
+
+To check a saved link while another running-order item is current, play the intended clip in ProPresenter and click **Test timing** on the linked item. Foldback reads the matching clip and its remaining time without advancing the running order.
+
+During the selected gathering’s scheduled pre-service block, Foldback can display **Video remaining** for a uniquely linked ProPresenter clip on a PCO pre-service item while PCO Live is waiting. The scheduled countdown is the fallback. Video playback does not advance the PCO running order.
+
+Edits to the current PCO cue’s start time or planned duration update its fallback estimate. A fresh timing reading from the matching video continues to drive **Video remaining** through the edit.
 
 ## Connect Grass Valley T2 video timing
 

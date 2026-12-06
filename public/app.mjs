@@ -93,6 +93,20 @@ function renderAdmin() {
       <p class="hint" id="slide-advance-status" role="status"></p>
       <button type="button" id="slide-advance-arm">Arm for this gathering</button>
       <button type="button" id="slide-advance-disarm">Disarm</button>
+      <form id="slide-advance-setup" hidden>
+        <p class="hint">Select a presentation in ProPresenter. Link its slides to running-order items before arming.</p>
+        <div class="slide-advance-fields">
+          <label>PCO running-order item<select name="itemId"></select></label>
+          <label>ProPresenter slide<select name="slide"></select></label>
+        </div>
+        <p class="hint" data-slide-picker-status role="status"></p>
+        <div class="pco-actions">
+          <button type="button" data-refresh-slides>Refresh slides</button>
+          <button type="submit">Save slide link</button>
+          <button type="button" class="primary" data-confirm-arm>Confirm and arm</button>
+          <button type="button" data-cancel-arm>Cancel</button>
+        </div>
+      </form>
     </section>
     <dialog class="pro-picker" id="manual-handoff">
       <h2>Return to Planning Center Live</h2>
@@ -451,11 +465,19 @@ function renderAdmin() {
       });
       return;
     }
-    const link = event.target.closest('button[data-pro-link], button[data-t2-link], button[data-video-unlink]');
+    const link = event.target.closest('button[data-pro-link], button[data-pro-test-timing], button[data-t2-link], button[data-video-unlink]');
     if (!link) return;
     const row = link.closest('[data-item]');
     const itemId = row.dataset.item;
     if (link.hasAttribute('data-pro-link')) { void pickVideo(itemId); return; }
+    if (link.hasAttribute('data-pro-test-timing')) {
+      void action(link, async () => {
+        const { id: serviceId, timeId } = data.service;
+        const { remaining, playing } = await api('/api/propresenter/test-playback', { serviceId, timeId, itemId });
+        toast(`ProPresenter matched the clip. ${durationText(remaining)} remaining · ${playing ? 'playing' : 'paused or cued'}.`);
+      });
+      return;
+    }
     action(link, async () => {
       if (link.hasAttribute('data-t2-link')) {
         const { id: serviceId, timeId } = data.service;
@@ -487,18 +509,96 @@ function renderAdmin() {
       }
     });
   });
-  for (const operation of ['arm', 'disarm']) {
-    const button = document.querySelector('#slide-advance-' + operation);
-    button.onclick = async () => {
-      await action(button, async () => {
-        const service = data.service;
-        if (operation === 'arm' && !confirm('Allow a linked ProPresenter slide to advance the selected Planning Center Live gathering?')) return;
-        data = await api('/api/slide-advance/' + operation, { serviceId: service?.id, timeId: service?.timeId });
-        updateService();
-      });
-      showTimerDiagnostics(data.timerDiagnostics);
-    };
-  }
+  const slideSetup = document.querySelector('#slide-advance-setup');
+  const slideStatus = slideSetup.querySelector('[data-slide-picker-status]');
+  const { itemId: cueItem, slide: cueSlide } = slideSetup.elements;
+  const refreshSlides = slideSetup.querySelector('[data-refresh-slides]');
+  const saveSlide = slideSetup.querySelector('[type=submit]');
+  const confirmArm = slideSetup.querySelector('[data-confirm-arm]');
+  let catalog;
+  let setupRevision = 0;
+  const selectedSlide = () => catalog?.choices.find(choice => String(choice.index) === cueSlide.value);
+  const showSetupStatus = () => {
+    const choice = selectedSlide();
+    const link = data.slideLinks[cueItem.value];
+    saveSlide.disabled = !choice || !cueItem.value;
+    if (choice && !choice.slideId) slideStatus.textContent = 'Put this slide on the presentation layer in ProPresenter to verify it before saving.';
+    else if (choice) slideStatus.textContent = `${catalog.name} · Slide ${choice.index + 1}`;
+    else if (link) slideStatus.textContent = `Linked to ${link.name} · Slide ${link.index + 1}.`;
+    else if (catalog) slideStatus.textContent = catalog.choices.length
+      ? `Choose a slide from ${catalog.name}.` : 'ProPresenter returned no enabled slides for this presentation.';
+  };
+  const loadSlides = async () => {
+    const revision = ++setupRevision;
+    catalog = null;
+    cueSlide.replaceChildren(new Option('Choose a slide', ''));
+    cueSlide.disabled = saveSlide.disabled = refreshSlides.disabled = true;
+    slideStatus.textContent = 'Loading ProPresenter slides…';
+    try {
+      const result = await api('/api/propresenter/slides', {});
+      if (revision !== setupRevision || slideSetup.hidden) return;
+      catalog = result;
+      for (const choice of result.choices) {
+        cueSlide.add(new Option(`Slide ${choice.index + 1}${choice.label ? ' · ' + choice.label : ''}`, String(choice.index)));
+      }
+      cueSlide.disabled = !result.choices.length;
+      showSetupStatus();
+    } catch (error) {
+      if (revision === setupRevision && !slideSetup.hidden) slideStatus.textContent = error.message;
+    } finally {
+      if (revision === setupRevision) refreshSlides.disabled = false;
+    }
+  };
+  document.querySelector('#slide-advance-arm').onclick = () => {
+    const service = data.service;
+    slideSetup.dataset.gathering = JSON.stringify([service.id, service.timeId]);
+    cueItem.replaceChildren(...service.items.map(item => new Option(item.title, item.id)));
+    const index = service.items.findIndex(item => item.id === service.currentItemId);
+    cueItem.value = (service.items[index + 1] ?? service.items[index])?.id ?? '';
+    slideSetup.hidden = false;
+    showTimerDiagnostics(data.timerDiagnostics);
+    void loadSlides();
+  };
+  refreshSlides.onclick = () => { void loadSlides(); };
+  cueItem.onchange = cueSlide.onchange = showSetupStatus;
+  slideSetup.querySelector('[data-cancel-arm]').onclick = () => {
+    ++setupRevision;
+    slideSetup.hidden = true;
+    showTimerDiagnostics(data.timerDiagnostics);
+  };
+  slideSetup.onsubmit = event => {
+    event.preventDefault();
+    const choice = selectedSlide();
+    if (!choice || saveSlide.disabled) return;
+    const [serviceId, timeId] = JSON.parse(slideSetup.dataset.gathering);
+    const revision = setupRevision;
+    action(saveSlide, async () => {
+      data = await api('/api/propresenter/slide/link', { serviceId, timeId, itemId: cueItem.value,
+        slide: { presentationId: catalog.presentationId, index: choice.index, slideId: choice.slideId, revision: choice.revision } });
+      if (revision === setupRevision && selectedSlide() === choice) cueSlide.value = '';
+      updateService();
+      toast('ProPresenter slide linked.');
+    }).then(() => { if (revision === setupRevision && !slideSetup.hidden) showSetupStatus(); });
+  };
+  confirmArm.onclick = async () => {
+    if (selectedSlide()) { slideStatus.textContent = 'Save the selected slide link before arming.'; return; }
+    if (!Object.values(data.slideLinks).some(link => link.connected)) {
+      slideStatus.textContent = 'Save at least one slide link before arming.';
+      return;
+    }
+    const [serviceId, timeId] = JSON.parse(slideSetup.dataset.gathering);
+    await action(confirmArm, async () => {
+      if (!confirm('Allow linked ProPresenter slides to advance the selected Planning Center Live gathering?')) return;
+      data = await api('/api/slide-advance/arm', { serviceId, timeId });
+      updateService();
+    });
+    showTimerDiagnostics(data.timerDiagnostics);
+  };
+  const disarm = document.querySelector('#slide-advance-disarm');
+  disarm.onclick = () => action(disarm, async () => {
+    data = await api('/api/slide-advance/disarm', {});
+    updateService();
+  });
   const manualDialog = document.querySelector('#manual-handoff');
   let handoff;
   const runManual = (id, operation) => {
@@ -586,8 +686,11 @@ function showTimerDiagnostics(details) {
       : advance?.awaitingBaseline ? 'Armed. Waiting to identify the current ProPresenter slide.'
         : advance?.message || 'Off. Arm this only when the slide operator will advance Planning Center Live.';
   const arm = document.querySelector('#slide-advance-arm');
-  arm.hidden = Boolean(advance?.armed);
-  arm.disabled = !advance?.ready || advance.pending;
+  const setup = document.querySelector('#slide-advance-setup');
+  if (advance?.armed || setup.dataset.gathering !== JSON.stringify([data.service?.id, data.service?.timeId])) setup.hidden = true;
+  arm.hidden = Boolean(advance?.armed) || !setup.hidden;
+  arm.disabled = !data.propresenter || !data.service?.items?.length || Boolean(advance?.pending);
+  setup.querySelector('[data-confirm-arm]').disabled = !advance?.ready || advance.pending;
   document.querySelector('#slide-advance-disarm').hidden = !advance?.armed;
   document.querySelector('#diagnostic-finish').textContent = !Number.isFinite(variance) ? '—'
     : variance === 0 ? 'Projected on time'
@@ -701,9 +804,20 @@ function updateService() {
         ${isT2
           ? `<button type="button" data-t2-link ${data.grassValleyT2 ? '' : 'disabled'}>Link loaded T2 clip</button>`
           : `<button type="button" data-pro-link ${data.propresenter ? '' : 'disabled'}>${override.mediaId ? 'Change clip' : 'Choose clip'}</button>`}
+        ${override.mediaId && !isT2 && data.propresenter ? '<button type="button" data-pro-test-timing>Test timing</button>' : ''}
         ${override.mediaId ? '<button type="button" data-video-unlink>Unlink</button>' : ''}
       </div>` : '';
-    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td><select name="source" aria-label="${escapeHTML(item.title)} video source" ${override.video ? '' : 'disabled'}><option value="auto" ${override.source === 'auto' ? 'selected' : ''}>ProPresenter · estimate until linked</option><option value="t2" ${isT2 ? 'selected' : ''}>Grass Valley T2</option><option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only</option></select>${videoActions}${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}</td><td>${slideActions}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${local ? current ? 'Live locally' : 'Local running order' : current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
+    const estimateHint = override.video && override.source === 'auto' && !override.mediaId;
+    const hintId = `video-source-hint-${index}`;
+    const videoSource = `<div class="video-source-control">
+      <select name="source" aria-label="${escapeHTML(item.title)} video source" ${estimateHint ? `aria-describedby="${hintId}"` : ''} ${override.video ? '' : 'disabled'}>
+        <option value="auto" ${override.source === 'auto' ? 'selected' : ''}>ProPresenter</option>
+        <option value="t2" ${isT2 ? 'selected' : ''}>Grass Valley T2</option>
+        <option value="estimate" ${override.source === 'estimate' ? 'selected' : ''}>Estimate only</option>
+      </select>
+      ${estimateHint ? `<span class="muted" id="${hintId}">Estimate until linked</span>` : ''}
+    </div>`;
+    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td>${videoSource}${videoActions}${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}</td><td>${slideActions}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${local ? current ? 'Live locally' : 'Local running order' : current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
   }).join('')}</tbody></table></div><p class="hint table-note">${data.service.source === 'sample' ? 'Sample controls affect this preview and TV display only.' : data.service.localControl ? 'Use the local takeover controls to move through this cached order.' : 'This running order is read-only. Advance items in PCO Live; changes sync automatically.'}</p>`;
 }
 

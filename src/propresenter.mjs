@@ -1,5 +1,6 @@
 import { isIPv4 } from 'node:net';
-import { itemOverride, pcoFresh, serviceOnStage } from './model.mjs';
+import { createHash } from 'node:crypto';
+import { itemOverride, pcoFresh, playbackCueKey, preServicePlaybackItems, serviceOnStage } from './model.mjs';
 
 const CURRENT = '/v1/transport/presentation/current';
 const POSITION = '/v1/transport/presentation/time';
@@ -13,6 +14,7 @@ const CATALOG_MS = 5000;
 const CATALOG_LIMIT = 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const fail = (message, status) => Object.assign(new Error(message), { status });
+const slideText = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 100) : '';
 
 export function proPresenterAddress(host, port) {
   if (typeof host !== 'string' || !isIPv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) return null;
@@ -22,12 +24,18 @@ export function proPresenterAddress(host, port) {
 }
 
 function video(payload) {
-  const duration = payload?.duration ?? payload?.length;
+  const validDuration = value => Number.isFinite(value) && value > 0 && value <= 86400;
+  const duration = [payload?.duration, payload?.length].find(validDuration);
   if (payload?.audio_only !== false || typeof payload.is_playing !== 'boolean' ||
       typeof payload.uuid !== 'string' || !UUID.test(payload.uuid) ||
-      !Number.isFinite(duration) || duration <= 0 || duration > 86400) return null;
+      duration === undefined) return null;
   return { mediaId: payload.uuid.toLowerCase(), playing: payload.is_playing, duration,
     name: typeof payload.name === 'string' ? payload.name.slice(0, 160) : '' };
+}
+
+function transportPosition(value) {
+  if (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value)) value = Number(value);
+  return Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 function catalogClip(item, library) {
@@ -62,13 +70,18 @@ export class ProPresenter {
 
   context() {
     const address = this.address();
-    const service = serviceOnStage(this.store.state);
-    if (!address || !service?.currentItemId || !service.liveStart) return null;
-    if (service.source === 'pco' && !service.localControl && !pcoFresh(service, this.now())) return null;
-    const { video, source, mediaId } = itemOverride(this.store.state, service.currentItemId);
-    if (!video || source === 'estimate' || typeof mediaId !== 'string' || !UUID.test(mediaId)) return null;
-    return { address, itemId: service.currentItemId, mediaId,
-      key: JSON.stringify([address, service.id, service.timeId, service.currentItemId, service.liveStart, Boolean(service.localControl), mediaId]) };
+    const now = this.now();
+    const service = serviceOnStage(this.store.state, now);
+    if (!address || !service) return null;
+    if (service.source === 'pco' && !service.localControl && !pcoFresh(service, now)) return null;
+    const itemIds = service.currentItemId && service.liveStart ? [service.currentItemId] : preServicePlaybackItems(service, now);
+    const links = itemIds.flatMap(itemId => {
+      const { video, source, mediaId, mediaName } = itemOverride(this.store.state, itemId);
+      return video && source === 'auto' && typeof mediaId === 'string' && UUID.test(mediaId)
+        ? [{ itemId, mediaId, mediaName }] : [];
+    });
+    if (!links.length) return null;
+    return { address, links, key: JSON.stringify([address, playbackCueKey(service), links.map(({ itemId, mediaId }) => [itemId, mediaId])]) };
   }
 
   signal() {
@@ -200,6 +213,70 @@ export class ProPresenter {
     throw fail('This playlist is too large. Choose a smaller playlist or link the current video.', 502);
   }
 
+  async presentationSlides(address, presentationId) {
+    const signal = AbortSignal.any([this.stopped.signal, AbortSignal.timeout(CATALOG_MS)]);
+    const read = async path => {
+      try { return await this.read(address, path, signal, CATALOG_LIMIT); }
+      catch { throw fail('Could not load the ProPresenter slides. Check the connection and refresh.', 502); }
+    };
+    if (!address) throw fail('Save the ProPresenter connection first.', 400);
+    const focused = presentationId === undefined ? await read('/v1/presentation/focused') : null;
+    const focus = focused?.presentation ?? focused;
+    const focusId = focus?.uuid || focus?.id?.uuid;
+    let active;
+    if (presentationId === undefined && !focusId) {
+      active = (await read('/v1/presentation/active'))?.presentation;
+    }
+    const id = presentationId ?? (focusId || active?.id?.uuid);
+    if (typeof id !== 'string' || !UUID.test(id)) {
+      throw fail(presentationId === undefined ? 'Select a presentation in ProPresenter, then refresh slides.' : 'Choose a valid ProPresenter presentation.', presentationId === undefined ? 409 : 400);
+    }
+    const payload = active ?? await read('/v1/presentation/' + id);
+    let result = payload?.presentation ?? payload;
+    if (result === null) {
+      const current = (await read('/v1/presentation/active'))?.presentation;
+      if (typeof current?.id?.uuid === 'string' && current.id.uuid.toLowerCase() === id.toLowerCase()) result = current;
+    }
+    if (!Array.isArray(result?.groups) || (result.id?.uuid && String(result.id.uuid).toLowerCase() !== id.toLowerCase())) {
+      throw fail('ProPresenter did not return the selected presentation’s slides.', 502);
+    }
+    const choices = result.groups.flatMap(group => Array.isArray(group?.slides)
+      ? group.slides.map(slide => ({ slide, group: slideText(group.name) })) : []);
+    return {
+      presentationId: id.toLowerCase(),
+      name: slideText(result.id?.name || result.name || focus?.name || focus?.id?.name) || 'Presentation',
+      choices: choices.flatMap(({ slide, group }, index) => {
+        if (!slide || slide.enabled === false) return [];
+        const uuid = slide.uuid ?? slide.id?.uuid;
+        const slideId = typeof uuid === 'string' && UUID.test(uuid) ? uuid.toLowerCase() : null;
+        const label = slideText(slide.label) || slideText(slide.text) || group;
+        const revision = slideId ? null : createHash('sha256')
+          .update(JSON.stringify([group, slide.label, slide.text])).digest('hex');
+        return [{ index, slideId, label, revision, text: slideText(slide.text) }];
+      }),
+    };
+  }
+
+  async selectedSlide(address, selection) {
+    const { presentationId, index, slideId, revision } = selection ?? {};
+    if (typeof presentationId !== 'string' || !UUID.test(presentationId) || !Number.isSafeInteger(index) || index < 0 ||
+        (slideId !== null && (typeof slideId !== 'string' || !UUID.test(slideId)))) {
+      throw fail('Choose a slide from the ProPresenter list.', 400);
+    }
+    const catalog = await this.presentationSlides(address, presentationId);
+    const choice = catalog.choices.find(row => row.index === index && row.slideId === slideId);
+    if (!choice || (!choice.slideId && choice.revision !== revision)) {
+      throw fail('The ProPresenter slide list changed. Refresh slides and choose again.', 409);
+    }
+    if (choice.slideId) return { presentationId: catalog.presentationId, name: catalog.name,
+      index, slideId: choice.slideId, label: choice.label };
+    const active = await this.activeSlide(address);
+    if (active?.presentationId !== catalog.presentationId || active.index !== index || (choice.text && active.label !== choice.text)) {
+      throw fail('Put the selected slide on ProPresenter’s presentation layer, then save its link.', 409);
+    }
+    return active;
+  }
+
   async activeSlide(address) {
     if (!address) return null;
     const signal = this.signal();
@@ -214,12 +291,12 @@ export class ProPresenter {
     };
     const before = await position();
     if (!before) return null;
-    const slide = (await this.read(address, '/v1/status/slide', signal))?.current;
+    const slide = (await this.read(address, '/v1/status/slide', signal, CATALOG_LIMIT))?.current;
     if (!UUID.test(typeof slide?.uuid === 'string' ? slide.uuid : '')) return null;
     const after = await position();
     if (!after || before.presentationId !== after.presentationId || before.index !== after.index) return null;
     return { ...after, slideId: slide.uuid.toLowerCase(),
-      label: typeof slide.text === 'string' ? slide.text.replace(/\s+/g, ' ').trim().slice(0, 100) : '' };
+      label: slideText(slide.text) };
   }
 
   async capture(address) {
@@ -258,6 +335,44 @@ export class ProPresenter {
     return context && context.key === this.report?.key ? this.report.reason : null;
   }
 
+  async readPlayback(address, links) {
+    const signal = this.signal();
+    const read = async path => {
+      try { return await this.read(address, path, signal); }
+      catch { throw fail('Could not read ProPresenter playback. Check the connection and try again.', 502); }
+    };
+    const current = await read(CURRENT);
+    const before = video(current);
+    const hasVideoData = current?.audio_only === false &&
+      (current.duration > 0 || current.length > 0 || current.is_playing === true);
+    if (!before) throw fail(hasVideoData
+      ? 'ProPresenter reported video without a usable clip ID, duration or playback state.'
+      : 'ProPresenter has no video on the presentation layer.', 409);
+    const matches = links.filter(link => link.mediaId.toLowerCase() === before.mediaId);
+    if (matches.length > 1) throw fail('This clip is linked to multiple pre-service items.', 409);
+    if (!matches.length) {
+      if (links.length > 1) throw fail('ProPresenter is playing a different clip from the linked pre-service videos.', 409);
+      const reported = before.name ? `“${before.name}”` : 'a different clip';
+      const linked = links[0].mediaName ? `“${links[0].mediaName}”` : 'the linked clip';
+      throw fail(`ProPresenter reported ${reported} with a different clip ID from ${linked}.`, 409);
+    }
+    const position = transportPosition(await read(POSITION));
+    const observedAt = new Date(this.now()).toISOString();
+    if (position === null) throw fail('ProPresenter identified the linked clip but did not return a usable playback position.', 409);
+    const after = video(await read(CURRENT));
+    if (after?.mediaId !== before.mediaId || after.duration !== before.duration || after.playing !== before.playing) {
+      throw fail('ProPresenter changed clips or playback state while Foldback was reading the timer.', 409);
+    }
+    return { link: matches[0], observedAt, remaining: Math.max(0, after.duration - position), playing: after.playing };
+  }
+
+  async testPlayback(address, link) {
+    if (!address) throw fail('Save the ProPresenter connection first.', 400);
+    if (typeof link?.mediaId !== 'string' || !UUID.test(link.mediaId)) throw fail('Link a ProPresenter video first.', 409);
+    const { remaining, playing } = await this.readPlayback(address, [link]);
+    return { remaining, playing };
+  }
+
   async poll() {
     if (this.busy || this.stopped.signal.aborted) return;
     const context = this.context();
@@ -266,22 +381,11 @@ export class ProPresenter {
     if (context) {
       this.busy = true;
       try {
-        const signal = this.signal();
-        const before = video(await this.read(context.address, CURRENT, signal));
-        if (!before) reason = 'ProPresenter has no video on the presentation layer.';
-        else if (before.mediaId !== context.mediaId.toLowerCase()) reason = 'ProPresenter is playing a different clip.';
-        else {
-          const position = await this.read(context.address, POSITION, signal);
-          const observedAt = new Date(this.now()).toISOString();
-          const after = video(await this.read(context.address, CURRENT, signal));
-          if (Number.isFinite(position) && position >= 0 && after?.mediaId === before.mediaId &&
-              after.duration === before.duration && after.playing === before.playing) {
-            data = { connected: true, identified: true, ambiguous: false, itemId: context.itemId,
-              mediaId: context.mediaId, observedAt, remaining: Math.max(0, after.duration - position), playing: after.playing };
-          } else reason = 'ProPresenter did not provide a consistent playback position.';
-        }
-      } catch {
-        reason = 'Could not read ProPresenter playback.';
+        const { link, ...playback } = await this.readPlayback(context.address, context.links);
+        data = { ...playback, connected: true, identified: true, ambiguous: false,
+          itemId: link.itemId, mediaId: link.mediaId };
+      } catch (error) {
+        reason = error.status ? error.message : 'Could not read ProPresenter playback.';
       } finally {
         this.busy = false;
       }

@@ -63,10 +63,11 @@ export function createStage(element, { preview = false } = {}) {
       set('.stage-empty h1', heading);
       set('.stage-empty p:not(.pairing)', view.service?.source === 'pco' ? view.service.statusMessage || 'Waiting for the selected service time.' : 'Choose a service in the control panel.');
       if (countdown) {
-        const { item, startsAt, remaining } = countdown;
+        const { item, startsAt, remaining, actualVideo } = countdown;
         set('.stage-empty h1', item ? item.title : 'Waiting for service.');
-        set('.stage-empty p:not(.pairing)', `Scheduled for ${localTime(startsAt, view.settings.timezone)}. ${view.service.statusMessage}`);
-        set('.item-label', item ? 'Pre-service starts in' : 'Service starts in');
+        set('.stage-empty p:not(.pairing)', actualVideo ? 'Waiting for PCO Live to start the gathering.'
+          : `Scheduled for ${localTime(startsAt, view.settings.timezone)}. ${view.service.statusMessage}`);
+        set('.item-label', actualVideo ? 'Video remaining' : item ? 'Pre-service starts in' : 'Service starts in');
         set('.item-clock', durationText(remaining));
         q('.item-clock').classList.remove('over', 'flashing');
         set('.item-over', '');

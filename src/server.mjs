@@ -376,6 +376,23 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       } else if (path === '/api/propresenter/test') {
         await propresenter.test();
         return json(response, { ok: true });
+      } else if (path === '/api/propresenter/test-playback') {
+        const address = propresenter.address();
+        const selectedLink = () => {
+          const service = serviceOnStage(store.state);
+          if (service?.id !== body.serviceId || service?.timeId !== body.timeId ||
+              !service?.items.some(item => item.id === body.itemId)) return null;
+          const link = store.state.overrides[overrideKey(service.id, body.itemId)];
+          return link?.video && link.source === 'auto' ? link : null;
+        };
+        const link = selectedLink();
+        if (!link) fail(409, 'Choose a running-order item with a linked ProPresenter video.');
+        const playback = await propresenter.testPlayback(address, link);
+        if (!sessions.valid(request)) fail(401, 'Please log in.');
+        if (address !== propresenter.address() || selectedLink()?.mediaId !== link.mediaId) {
+          fail(409, 'The ProPresenter connection or video link changed. Test timing again.');
+        }
+        return json(response, playback);
       } else if (['/api/propresenter/playlists', '/api/propresenter/clips', '/api/propresenter/libraries',
         '/api/propresenter/library-playlists'].includes(path)) {
         const address = propresenter.address();
@@ -396,6 +413,12 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       } else if (path === '/api/grass-valley-t2/test') {
         await grassValleyT2.test();
         return json(response, { ok: true });
+      } else if (path === '/api/propresenter/slides') {
+        const address = propresenter.address();
+        const { choices, ...presentation } = await propresenter.presentationSlides(address);
+        if (!sessions.valid(request)) fail(401, 'Please log in.');
+        if (address !== propresenter.address()) fail(409, 'The ProPresenter connection changed. Refresh slides.');
+        return json(response, { ...presentation, choices: choices.map(({ text, ...choice }) => choice) });
       } else if (path === '/api/propresenter/slide/link' || path === '/api/propresenter/slide/unlink') {
         const selected = () => {
           const service = serviceOnStage(store.state);
@@ -412,8 +435,13 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           if (!address) fail(400, 'Save the ProPresenter connection first.');
           const previous = JSON.stringify(store.state.slideLinks?.[key]);
           let slide;
-          try { slide = await propresenter.activeSlide(address); }
-          catch { fail(502, 'Could not read the active ProPresenter slide. Check the connection.'); }
+          try {
+            slide = Object.hasOwn(body, 'slide')
+              ? await propresenter.selectedSlide(address, body.slide) : await propresenter.activeSlide(address);
+          } catch (error) {
+            if (error.status) throw error;
+            fail(502, 'Could not read the ProPresenter slide. Check the connection.');
+          }
           if (!sessions.valid(request)) fail(401, 'Please log in.');
           if (!slide) fail(409, 'Put the intended slide on the presentation layer, then try again.');
           const current = selected();

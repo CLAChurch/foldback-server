@@ -28,6 +28,8 @@ html:has(.admin-body){scroll-behavior:auto}.admin-body{overflow:visible}
 .preflight dt{font-size:.85rem;color:#c1c7cb}
 .preflight dd{margin:4px 0 0;overflow-wrap:anywhere}
 .preflight ul{margin:6px 0 0;padding-left:20px}
+.slide-advance-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.video-source-control{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
 
 .rehearsal-controls{margin-bottom:20px}
 #rehearsal .stage-message-panel{margin-top:20px}

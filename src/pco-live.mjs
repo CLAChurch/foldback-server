@@ -1,4 +1,6 @@
 // Planning Center Services synchronization and opt-in Live advancement.
+import { playbackCueKey } from './model.mjs';
+
 const BASE = 'https://api.planningcenteronline.com';
 const fail = (message, status = 502) => Object.assign(new Error(message), { status });
 export function pcoId(value) {
@@ -185,7 +187,7 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
   const { plan, time, bundle, names, warnings } = snapshot;
   const records = new Map();
   const during = [];
-  let firstPreServiceItemId = null;
+  const preServiceItemIds = [];
   let preServiceSeconds = 0;
   const items = bundle.data.filter(item => item.type === 'Item' && item.attributes?.item_type !== 'header' &&
       ['pre', 'during'].includes(item.attributes?.service_position))
@@ -205,7 +207,7 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
       records.set(timing.id, timing);
       if (item.attributes.service_position === 'during') during.push(timing);
       else {
-        firstPreServiceItemId ??= item.id;
+        preServiceItemIds.push(item.id);
         preServiceSeconds += duration;
       }
       const notes = children(bundle, item, 'item_notes', 'ItemNote').filter(note => note.attributes?.category_name === settings.personNote);
@@ -216,8 +218,9 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
     });
   const scheduledStart = date(time.attributes.starts_at);
   const preServiceCue = scheduledStart ? {
-    itemId: firstPreServiceItemId,
+    itemId: preServiceItemIds[0] ?? null,
     startsAt: new Date(Date.parse(scheduledStart) - preServiceSeconds * 1000).toISOString(),
+    itemIds: preServiceItemIds,
   } : null;
   const ended = Boolean(date(time.attributes.live_ends_at));
   let active = live.current;
@@ -359,7 +362,7 @@ export class LiveSync {
     const previous = this.store.state.service;
     if (signature(previous) !== signature(service)) this.store.update(state => {
       state.service = service;
-      if (previous?.id !== service.id || previous?.timeId !== service.timeId || previous?.currentItemId !== service.currentItemId || previous?.liveStart !== service.liveStart) state.playback = null;
+      if (playbackCueKey(previous) !== playbackCueKey(service)) state.playback = null;
     });
     else this.store.state.service.lastSuccessAt = service.lastSuccessAt; // Persist meaningful changes, not every polling heartbeat.
     this.publish();

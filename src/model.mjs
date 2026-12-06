@@ -56,6 +56,14 @@ export function slideCuesStarted(service, now = Date.now()) {
   return Number.isFinite(startsAt) && now >= startsAt;
 }
 
+export function playbackCueKey(service) {
+  if (!service) return null;
+  // PCO can edit the live start of a cue while the linked video keeps playing.
+  const cueId = service.source === 'pco' && !service.localControl ? service.activeItemTimeId : null;
+  return JSON.stringify([service.id, service.timeId, service.currentItemId, cueId ?? service.liveStart,
+    Boolean(service.localControl)]);
+}
+
 export function serviceOnStage({ service, manualTakeover, slideStart, slideLinks, propresenter }, now = Date.now()) {
   if (service?.source !== 'pco') return service;
   if (manualTakeover) return { ...manualTakeover.service, connected: service.connected,
@@ -113,13 +121,44 @@ export function displayState(state, now = Date.now()) {
   };
 }
 
+function waitingForService(service) {
+  return service?.source === 'pco' && !service.localControl && !service.currentItemId &&
+    ['waiting', 'other-service'].includes(service.status);
+}
+
+export function preServicePlaybackItems(service, now) {
+  const start = Date.parse(service?.preServiceCue?.startsAt);
+  const end = Date.parse(service?.scheduledStart);
+  if (!waitingForService(service) || service.status !== 'waiting' || !pcoFresh(service, now) ||
+      !(now >= start && now < end)) return [];
+  const cue = service.preServiceCue;
+  return cue.itemIds ?? (cue.itemId ? [cue.itemId] : []);
+}
+
+function linkedVideoRemaining(view, itemId, now) {
+  const override = view.overrides[itemId] ?? {};
+  const playback = view.playback;
+  const observedAt = Date.parse(playback?.observedAt);
+  // A producer mapping and a unique active media match are both mandatory.
+  const actual = override.video && override.source !== 'estimate' && Boolean(override.mediaId) &&
+    playback?.connected && playback.itemId === itemId && playback.mediaId === override.mediaId &&
+    playback.identified === true && playback.ambiguous !== true &&
+    Number.isFinite(playback.remaining) && now - observedAt <= STALE_AFTER_MS && now >= observedAt;
+  return actual ? Math.max(0, playback.remaining - (playback.playing ? (now - observedAt) / 1000 : 0)) : null;
+}
+
 export function preServiceCountdown(view, now = view.serverTime) {
   const service = view.service;
-  if (service?.source !== 'pco' || service.currentItemId ||
-      !['waiting', 'other-service'].includes(service.status)) return null;
+  if (!waitingForService(service)) return null;
   const cue = service.preServiceCue;
   const startsAt = Date.parse(cue?.startsAt);
   if (!Number.isFinite(startsAt)) return null;
+  const playingId = view.playback?.itemId;
+  if (preServicePlaybackItems(service, now).includes(playingId)) {
+    const item = service.items.find(candidate => candidate.id === playingId);
+    const remaining = item ? linkedVideoRemaining(view, playingId, now) : null;
+    if (remaining !== null) return { item, startsAt, remaining, actualVideo: true };
+  }
   const item = service.items.find(item => item.id === cue.itemId);
   return { item, startsAt, remaining: Math.max(0, (startsAt - now) / 1000) };
 }
@@ -135,15 +174,8 @@ export function clocks(view, now = view.serverTime) {
   const plannedRemaining = item.duration - elapsed;
   const laterSeconds = service.items.slice(index + 1).reduce((sum, next) => sum + next.duration, 0);
   const override = view.overrides[item.id] ?? { video: false };
-  const playback = view.playback;
-  // A producer mapping and a unique active media match are both mandatory.
-  const actual = override.video && override.source !== 'estimate' && Boolean(override.mediaId) &&
-    playback?.connected && playback.itemId === item.id && playback.mediaId === override.mediaId &&
-    playback.identified === true && playback.ambiguous !== true &&
-    Number.isFinite(playback.remaining) && Number.isFinite(Date.parse(playback.observedAt)) &&
-    now - Date.parse(playback.observedAt) <= STALE_AFTER_MS && now >= Date.parse(playback.observedAt);
-  const actualRemaining = actual ? Math.max(0, playback.remaining -
-    (playback.playing ? (now - Date.parse(playback.observedAt)) / 1000 : 0)) : null;
+  const actualRemaining = linkedVideoRemaining(view, item.id, now);
+  const actual = actualRemaining !== null;
   const remaining = actual ? actualRemaining : (override.video ? Math.max(0, plannedRemaining) : plannedRemaining);
   const available = (Date.parse(service.scheduledEnd) - now) / 1000 - laterSeconds;
   return {

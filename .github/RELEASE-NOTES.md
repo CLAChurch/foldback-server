@@ -1,7 +1,9 @@
-## Foldback Server v0.6.3 — ProPresenter library picker
+## Foldback Server v0.6.4 — ProPresenter cue setup and video timing
 
-- In the ProPresenter video picker, choose **Presentation playlists → Library → Playlist → Item**. Pick **All libraries** to see playlists that contain only media.
-- Use **Refresh playlists** to reload the library and playlist choices. The picker identifies unavailable catalogs and keeps the other source available.
+- **Arm for this gathering** opens a selector for pairing ProPresenter slides with PCO running-order items. Save the links, then choose **Confirm and arm** to enable exact-next advancement.
+- During the scheduled pre-service block, a uniquely linked ProPresenter clip can supply **Video remaining** while PCO Live is waiting.
+- Editing a PCO cue’s start or duration preserves the matching video countdown. The revised PCO timing is used if Foldback needs to fall back to an estimate.
+- **Test timing** checks a linked clip without advancing the running order. The estimate hint appears beside the ProPresenter option until a video is linked.
 
 On an existing appliance, open **Updates → Check for updates → Install update** outside service time.
 

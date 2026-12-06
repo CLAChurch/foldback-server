@@ -1,5 +1,5 @@
 import { createConnection } from 'node:net';
-import { itemOverride, pcoFresh, serviceOnStage } from './model.mjs';
+import { itemOverride, pcoFresh, playbackCueKey, serviceOnStage } from './model.mjs';
 import { proPresenterAddress } from './propresenter.mjs';
 
 const PORT = 3811;
@@ -158,7 +158,7 @@ export class GrassValleyT2 {
     const { video, source, mediaId } = itemOverride(this.store.state, service.currentItemId);
     if (!video || source !== 't2' || typeof mediaId !== 'string' || !mediaId.startsWith('t2:')) return null;
     return { config, itemId: service.currentItemId, mediaId,
-      key: JSON.stringify([config, service.id, service.timeId, service.currentItemId, service.liveStart, Boolean(service.localControl), mediaId]) };
+      key: JSON.stringify([config, playbackCueKey(service), mediaId]) };
   }
 
   signal() {

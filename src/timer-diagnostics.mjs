@@ -7,10 +7,14 @@ export function timerDiagnostics(view, players) {
   const sync = service?.source === 'pco'
     ? pcoStale ? 'Planning Center is stale.' : 'Planning Center is synced.'
     : '';
-  if (!timing) return {
-    source: preServiceCountdown(view) ? 'Scheduled countdown' : 'No active timer',
-    detail: sync, finishVariance: null,
-  };
+  if (!timing) {
+    const countdown = preServiceCountdown(view);
+    return {
+      source: countdown?.actualVideo ? players.propresenter.name : countdown ? 'Scheduled countdown' : 'No active timer',
+      detail: countdown?.actualVideo ? 'Using the linked pre-service video while waiting for PCO Live.' : sync,
+      finishVariance: null,
+    };
+  }
 
   const override = view.overrides[timing.item.id] ?? {};
   const player = override.source === 't2' ? players.t2 : players.propresenter;

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, createDisplayHandler } from '../src/server.mjs';
 import { Store } from '../src/store.mjs';
-import { activeStageMessage, clocks, slideCueKey } from '../src/model.mjs';
+import { activeStageMessage, clocks, preServiceCountdown, slideCueKey } from '../src/model.mjs';
 import { PcoFixture, SELECTION } from './fixtures/pco.mjs';
 
 async function setup(t, options = {}) {
@@ -362,10 +362,16 @@ test('ProPresenter can link a specific video and falls back for other media or a
   assert.equal(clocks(view).label, 'Video remaining');
   assert.equal(clocks(view, Date.parse(view.playback.observedAt) + 2000).remaining, 78);
   clip.is_playing = false;
-  position = 110;
+  clip.duration = 0;
+  clip.length = 120;
+  position = '110.25';
   await app.propresenter.poll();
   view = await display();
-  assert.equal(clocks(view, view.serverTime + 5000).remaining, 10);
+  assert.equal(clocks(view, view.serverTime + 5000).remaining, 9.75);
+  position = '01:00';
+  await app.propresenter.poll();
+  assert.equal((await display()).playback, null);
+  assert.match((await send('/api/admin', undefined, cookie)).body.timerDiagnostics.detail, /did not return a usable playback position/);
   position = 120;
   await app.propresenter.poll();
   assert.equal(clocks(await display()).remaining, 0);
@@ -379,6 +385,12 @@ test('ProPresenter can link a specific video and falls back for other media or a
   switchDuringSample = false;
   await app.propresenter.poll();
   assert.equal((await display()).playback, null);
+  const mismatch = (await send('/api/admin', undefined, cookie)).body.timerDiagnostics.detail;
+  assert.match(mismatch, /different clip ID/);
+  assert.equal((await send('/api/propresenter/test-playback', link, cookie)).status, 409);
+  assert.equal((await send('/api/propresenter/link', link, cookie)).status, 200);
+  await app.propresenter.poll();
+  assert.equal(clocks(await display()).label, 'Video remaining');
   clip = { ...clip, uuid: mediaId, audio_only: true };
   await app.propresenter.poll();
   assert.equal((await display()).playback, null);
@@ -406,8 +418,23 @@ test('ProPresenter can link a specific video and falls back for other media or a
   const saved = JSON.parse(readFileSync(join(directory, 'state.json'), 'utf8'));
   assert.equal(saved.playback, null);
   assert.deepEqual(saved.propresenter, configuration);
-  await send('/api/auth/logout', {}, cookie);
   assert.equal(clocks(await display()).label, 'Video remaining');
+  assert.equal((await send('/api/propresenter/test-playback', link)).status, 401);
+  await send('/api/demo/advance', { itemId: 'opening-song' }, cookie);
+  const beforeTest = readFileSync(join(directory, 'state.json'), 'utf8');
+  const savedClip = clip;
+  clip = { uuid: '', name: '', audio_only: false, duration: 0, is_playing: false };
+  const idle = await send('/api/propresenter/test-playback', link, cookie);
+  assert.equal(idle.status, 409);
+  assert.match(idle.body.error, /no video on the presentation layer/);
+  clip = savedClip;
+  position = 45;
+  const tested = await send('/api/propresenter/test-playback', link, cookie);
+  assert.equal(tested.status, 200);
+  assert.deepEqual(tested.body, { remaining: 75, playing: false });
+  assert.equal(readFileSync(join(directory, 'state.json'), 'utf8'), beforeTest);
+  assert.equal((await display()).service.currentItemId, 'opening-song');
+  await send('/api/auth/logout', {}, cookie);
   assert.ok(calls.every(url => url.startsWith('http://172.16.50.30:50001/')));
 });
 
@@ -462,6 +489,99 @@ test('ProPresenter reads playlist catalogs independently and refreshes the selec
   assert.deepEqual(recovered.choices.map(({ name }) => name), [
     'Sunday / Service', 'Planning Center service (selected in ProPresenter)',
   ]);
+});
+
+test('linked video timing works before PCO Live and survives edits to the current PCO cue', async t => {
+  const fixture = new PcoFixture();
+  fixture.now = Date.now();
+  fixture.times[0].attributes.starts_at = new Date(fixture.now + 290000).toISOString();
+  fixture.times[0].attributes.ends_at = new Date(fixture.now + 3900000).toISOString();
+  fixture.current = null;
+  fixture.items.find(item => item.id === '4').attributes.service_position = 'pre';
+  const linked = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5d';
+  const other = 'ad19b83b-ee4d-4cfe-9280-220cc9330264';
+  let clipId = other;
+  const { app, send, auth } = await setup(t, {
+    pcoNow: () => fixture.now, pcoAutomatic: false, pcoFetch: fixture.fetch,
+    proPresenterFetch: async (url, options) => {
+      assert.equal(options.method, 'GET');
+      const { pathname } = new URL(url);
+      if (pathname === '/v1/transport/presentation/time') return Response.json(22);
+      assert.equal(pathname, '/v1/transport/presentation/current');
+      return Response.json({ uuid: clipId, name: 'Countdown', duration: 300, audio_only: false, is_playing: true });
+    },
+  });
+  clearInterval(app.propresenter.timer);
+  const cookie = await auth();
+  const post = (path, body) => send('/api/' + path, body, cookie);
+  await post('pco/save', { method: 'pat', clientId: 'fixture-id', clientSecret: 'fixture-token', contactEmail: 'fixture@example.org' });
+  await post('pco/test', {});
+  const selected = await post('pco/select', SELECTION);
+  assert.equal(selected.status, 200);
+  assert.equal(selected.body.service.status, 'waiting');
+  assert.deepEqual(selected.body.service.preServiceCue.itemIds, ['4', '5']);
+  await post('propresenter/settings', { host: '172.16.50.30', port: 50001 });
+  await post('overrides', { itemId: '3', video: true, source: 'auto', mediaId: other });
+  await post('overrides', { itemId: '5', video: true, source: 'auto', mediaId: linked });
+  const stage = async () => (await send('/api/display')).body;
+
+  await app.propresenter.poll();
+  assert.equal((await stage()).playback, null); // A video linked to a during-service item cannot take over.
+  clipId = linked;
+  await app.propresenter.poll();
+  const observed = await stage();
+  assert.equal(observed.service.currentItemId, null);
+  assert.equal(observed.playback.itemId, '5');
+  const countdown = preServiceCountdown(observed, Date.parse(observed.playback.observedAt));
+  assert.equal(countdown.item.id, '5');
+  assert.equal(countdown.remaining, 278);
+  assert.equal(countdown.actualVideo, true);
+  assert.equal(preServiceCountdown(observed, Date.parse(observed.service.scheduledStart)).actualVideo, undefined);
+
+  await post('overrides', { itemId: '4', video: true, source: 'auto', mediaId: linked });
+  await app.propresenter.poll();
+  assert.equal((await stage()).playback, null); // A repeated clip ID is ambiguous.
+  await post('overrides', { itemId: '4', video: false, source: 'auto', mediaId: '' });
+  fixture.advance('301', fixture.now);
+  await app.live.poll();
+  await app.propresenter.poll();
+  const live = await stage();
+  assert.equal(live.service.currentItemId, '1');
+  assert.equal(preServiceCountdown(live), null);
+  assert.equal(live.playback, null);
+
+  clipId = other;
+  fixture.advance('303', fixture.now);
+  await app.live.poll();
+  await app.propresenter.poll();
+  const linkedLive = await stage();
+  assert.equal(linkedLive.service.currentItemId, '3');
+  assert.equal(clocks(linkedLive).label, 'Video remaining');
+  const updatedStart = new Date(fixture.now - 40000).toISOString();
+  Object.assign(fixture.itemTimes.find(item => item.id === '303').attributes, { live_start_at: updatedStart, length: 420 });
+  app.live.invalidate();
+  await app.live.poll();
+  const edited = await stage();
+  assert.equal(edited.service.liveStart, updatedStart);
+  assert.equal(edited.service.items.find(item => item.id === '3').duration, 420);
+  assert.deepEqual(edited.playback, linkedLive.playback);
+  assert.equal(clocks(edited, Date.parse(edited.playback.observedAt)).remaining, 278);
+  assert.equal(clocks(edited).label, 'Video remaining');
+
+  clipId = linked;
+  await app.propresenter.poll();
+  const fallback = await stage();
+  assert.equal(fallback.playback, null);
+  assert.equal(clocks(fallback).label, 'Video estimate');
+  assert.equal(clocks(fallback, fixture.now).remaining, 380);
+
+  clipId = other;
+  await app.propresenter.poll();
+  assert.equal(clocks(await stage()).label, 'Video remaining');
+  fixture.advance('304', fixture.now);
+  await app.live.poll();
+  assert.equal((await stage()).playback, null);
+  assert.ok(fixture.calls.every(call => call.options.method === 'GET'));
 });
 
 test('ProPresenter filters presentation playlists by the chosen library’s presentation IDs', async t => {
@@ -873,14 +993,25 @@ test('links a stable active ProPresenter slide to an item without changing its t
   const slide = '1c43092a-b254-45f0-8f8a-9a8fee26f4de';
   let unstable = false;
   let reads = 0;
+  let catalogText = 'Good morning';
+  let byIdMissing = false;
+  let focused = true;
+  let activePresentationId = presentation;
   const { send, auth, directory } = await setup(t, { proPresenterFetch: async (url, options) => {
     assert.equal(options.method, 'GET');
     const path = new URL(url).pathname;
+    const deck = { id: { uuid: activePresentationId, name: 'Welcome slides' }, groups: [
+      { name: 'Intro', slides: [{ enabled: false }, null, { text: catalogText }] },
+    ] };
+    if (path === '/v1/presentation/focused') return Response.json(focused ? { uuid: presentation } : null);
+    if (path === '/v1/presentation/active') return Response.json({ presentation: deck });
+    if (path === `/v1/presentation/${presentation}`) return byIdMissing
+      ? new Response(null, { status: 404 }) : Response.json({ presentation: deck });
     if (path === '/v1/presentation/slide_index') {
       return Response.json({ presentation_index: { presentation_id: { uuid: presentation, name: 'Welcome slides' }, index: unstable ? reads++ : 2 } });
     }
     assert.equal(path, '/v1/status/slide');
-    return Response.json({ current: { uuid: slide, text: 'Good morning' } });
+    return Response.json({ current: { uuid: slide, text: 'Good morning', notes: 'n'.repeat(10000) } });
   } });
   const cookie = await auth();
   const post = (path, body) => send('/api/' + path, body, cookie);
@@ -888,6 +1019,26 @@ test('links a stable active ProPresenter slide to an item without changing its t
   const { service } = (await post('demo/load', {})).body;
   const item = { serviceId: service.id, timeId: service.timeId, itemId: 'welcome' };
   assert.equal((await send('/api/propresenter/slide/link', item)).status, 401);
+  assert.equal((await send('/api/propresenter/slides', {})).status, 401);
+  const catalog = (await post('propresenter/slides', {})).body;
+  assert.equal(catalog.presentationId, presentation);
+  assert.deepEqual(catalog.choices.map(({ index, slideId, label }) => ({ index, slideId, label })), [
+    { index: 2, slideId: null, label: 'Good morning' },
+  ]);
+  const choice = { ...catalog.choices[0], presentationId: presentation };
+  byIdMissing = true;
+  assert.deepEqual((await post('propresenter/slides', {})).body, catalog);
+  activePresentationId = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5b';
+  assert.equal((await post('propresenter/slide/link', { ...item, slide: choice })).status, 502);
+  activePresentationId = presentation;
+  focused = false;
+  assert.deepEqual((await post('propresenter/slides', {})).body, catalog);
+  focused = true;
+  catalogText = 'Updated slide';
+  assert.equal((await post('propresenter/slide/link', { ...item, slide: choice })).status, 409);
+  catalogText = 'Good morning';
+  assert.equal((await post('propresenter/slide/link', { ...item, slide: { ...choice, presentationId: 'active/trigger' } })).status, 400);
+  assert.equal((await post('propresenter/slide/link', { ...item, slide: choice })).status, 200);
   const link = await post('propresenter/slide/link', item);
   assert.equal(link.status, 200);
   assert.deepEqual(link.body.slideLinks.welcome, { name:'Welcome slides', index:2, label:'Good morning', connected:true });
@@ -941,6 +1092,10 @@ test('slide timing stays local by default and armed advancement requires the con
       slideReads++;
       assert.equal(options.method, 'GET');
       const path = new URL(url).pathname;
+      if (path === '/v1/presentation/focused') return Response.json({ uuid: presentation });
+      if (path === `/v1/presentation/${presentation}`) return Response.json({
+        name: 'Service', groups: [{ slides: ids.map((uuid, i) => ({ uuid, text: 'Cue ' + i })) }],
+      });
       if (path === '/v1/presentation/slide_index') return Response.json({ presentation_index: {
         presentation_id: { uuid: presentation, name: 'Service' }, index,
       } });
@@ -961,7 +1116,12 @@ test('slide timing stays local by default and armed advancement requires the con
     assert.equal((await post('propresenter/slide/link', { ...selection, itemId })).status, 200);
   };
   await addLink('1', 1);
-  await addLink('2', 2);
+  const catalog = (await post('propresenter/slides', {})).body;
+  assert.equal(catalog.choices[2].slideId, ids[2]);
+  assert.equal((await post('propresenter/slide/link', {
+    ...selection, itemId: '2', slide: { presentationId: catalog.presentationId, ...catalog.choices[2] },
+  })).status, 200);
+  assert.equal(index, 1); // Browsing and linking never takes a slide live.
   await addLink('3', 3);
   const readsAfterLinking = slideReads;
   const earlyArm = await post('slide-advance/arm', selection);

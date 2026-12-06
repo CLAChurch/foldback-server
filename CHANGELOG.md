@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.4 — ProPresenter cue setup and video timing
+
+- Add a ProPresenter slide and PCO running-order item selector under **Arm for this gathering**.
+- Separate saving slide links from confirming live advancement. Verify the selected slide on the presentation layer when ProPresenter cannot supply its ID in the slide list.
+- Read slide lists returned in either of ProPresenter’s presentation response shapes and accept slide status with longer notes. When a playlist presentation is unavailable by ID, verify the active presentation matches before using its slide list.
+- Accept valid ProPresenter playback lengths and positions in either supported representation. Timer diagnostics identify mismatched clip IDs and missing playback positions.
+- Add **Test timing** to linked ProPresenter video items so producers can check the saved link while another item is current.
+- Show the estimate hint beside an unlinked ProPresenter source and remove it once a clip is linked.
+- Follow a uniquely linked pre-service video during the scheduled pre-service block while PCO Live is waiting.
+- Keep matched video timing active when Planning Center edits the current cue’s start or planned duration.
+
 ## 0.6.3 — ProPresenter library picker
 
 - Load named ProPresenter libraries and filter playlists by the presentations they reference.
