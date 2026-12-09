@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createConnection, createServer } from 'node:net';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp, createDisplayHandler } from '../src/server.mjs';
 import { Store } from '../src/store.mjs';
+import { createUpdateMonitor } from '../src/updates.mjs';
 import { activeStageMessage, clocks, preServiceCountdown, slideCueKey } from '../src/model.mjs';
 import { PcoFixture, SELECTION } from './fixtures/pco.mjs';
 
@@ -57,10 +58,11 @@ test('first setup, password protection, CSRF rejection, logout and login', async
   assert.equal(login.status, 200); assert.match(login.cookie, /HttpOnly/); assert.match(login.cookie, /SameSite=Strict/);
 });
 
-test('authenticated producers can check for published application updates without changing state', async t => {
+test('authenticated producers can check for published application updates and read their release notes', async t => {
   const installedVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
   const [major, minor, patch] = installedVersion.split('.').map(Number);
   const available = `${major}.${minor}.${patch + 2}`;
+  const notes = '## Changes\n\n- Improved video timing.';
   const release = (version, overrides = {}) => ({
     tag_name: `v${version}`, draft: false, prerelease: true,
     assets: ['update.json', `foldback-server-${version}-update.tar.gz`].map(name => ({ name, state: 'uploaded' })),
@@ -75,7 +77,7 @@ test('authenticated producers can check for published application updates withou
     return Response.json([
       release(`${major + 1}.0.0`, { draft: true }),
       release(`${major}.${minor + 1}.0`, { assets: [] }),
-      release(installedVersion), release(available), release(`${major}.${minor}.${patch + 1}`),
+      release(installedVersion), release(available, { body: notes }), release(`${major}.${minor}.${patch + 1}`),
     ]);
   } });
   const path = '/api/updates/check';
@@ -92,11 +94,68 @@ test('authenticated producers can check for published application updates withou
       tag: `v${available}`, prerelease: true,
       url: `https://github.com/CLAChurch/foldback-server/releases/tag/v${available}`,
       command: `sudo foldback-update --repository CLAChurch/foldback-server --install v${available}`,
+      notes,
     },
   });
   assert.deepEqual((await send(path, {}, cookie)).body, body);
   assert.equal(calls, 1);
   assert.equal(readFileSync(join(directory, 'state.json'), 'utf8'), saved);
+  assert.equal((await send('/api/admin', undefined, cookie)).body.system.updateAvailability.update.notes, notes);
+  assert.equal(existsSync(join(directory, 'web-update-request.json')), false);
+});
+
+test('scheduled checks run at 2 a.m. campus time and retain availability until a successful check clears it', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'foldback-update-monitor-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  t.mock.method(console, 'warn', () => {});
+  const installedVersion = '0.6.4';
+  const offer = { installedVersion, update: { tag: 'v0.6.5', notes: 'Update notes' } };
+  let time = Date.parse('2026-12-06T08:59:59.900Z');
+  let nextCheck;
+  let delay;
+  let response = offer;
+  let checks = 0;
+  const changes = [];
+  const options = {
+    directory, installedVersion, onChange: result => changes.push(result), now: () => time,
+    schedule(callback, milliseconds) {
+      nextCheck = callback;
+      delay = milliseconds;
+      return { unref() {} };
+    },
+  };
+  const check = async () => {
+    checks++;
+    if (!response) throw new Error('Offline');
+    return response;
+  };
+  const monitor = createUpdateMonitor(check, options);
+  assert.equal(checks, 0);
+  assert.equal(delay, 100);
+  time += delay;
+  await nextCheck();
+  assert.equal(delay, 86400000);
+  assert.deepEqual(changes, [offer]);
+  assert.equal(existsSync(join(directory, 'web-update-request.json')), false);
+  monitor.close();
+
+  const upgraded = createUpdateMonitor(check, { ...options, installedVersion: '0.6.5' });
+  assert.equal(upgraded.status(), null);
+  upgraded.close();
+
+  const restarted = createUpdateMonitor(check, options);
+  t.after(restarted.close);
+  assert.deepEqual(restarted.status(), offer);
+  response = null;
+  time += delay;
+  await nextCheck();
+  assert.deepEqual(restarted.status(), offer);
+  response = { installedVersion, update: null };
+  time += delay;
+  await nextCheck();
+  assert.equal(checks, 3);
+  assert.deepEqual(changes, [offer, response]);
+  assert.deepEqual(restarted.status(), response);
 });
 
 test('update check handles an unavailable GitHub and shows when no newer package exists', async t => {
@@ -154,6 +213,7 @@ test('update discovery follows two prerequisite releases and queues only the ear
   const [bridge, migration, target] = [1, 2, 3].map(increment => `${major}.${minor}.${patch + increment}`);
   const release = (version, staged) => ({
     tag_name: 'v' + version, draft: false, prerelease: true,
+    body: `Changes in ${version}`,
     assets: [staged ? 'update-v2.json' : 'update.json', `foldback-server-${version}-update.tar.gz`]
       .map(name => ({ name, state: 'uploaded' })),
   });
@@ -171,6 +231,7 @@ test('update discovery follows two prerequisite releases and queues only the ear
   const check = await send('/api/updates/check', {}, cookie);
   assert.equal(check.status, 200);
   assert.equal(check.body.update.tag, 'v' + bridge);
+  assert.equal(check.body.update.notes, `Changes in ${bridge}`);
   assert.equal(check.body.update.targetTag, 'v' + target);
   assert.equal((await send('/api/updates/install', { tag: 'v' + target }, cookie)).status, 409);
   assert.equal((await send('/api/updates/install', { tag: 'v' + bridge }, cookie)).status, 202);
@@ -1063,7 +1124,8 @@ test('slide timing stays local by default and armed advancement requires the con
   fixture.advance('301', fixture.now - 20000);
   const presentation = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5a';
   const ids = ['1c43092a-b254-45f0-8f8a-9a8fee26f4d0', '1c43092a-b254-45f0-8f8a-9a8fee26f4d1',
-    '1c43092a-b254-45f0-8f8a-9a8fee26f4d2', '1c43092a-b254-45f0-8f8a-9a8fee26f4d3'];
+    '1c43092a-b254-45f0-8f8a-9a8fee26f4d2', '1c43092a-b254-45f0-8f8a-9a8fee26f4d3',
+    '1c43092a-b254-45f0-8f8a-9a8fee26f4d4'];
   let index = 0;
   let commandCount = 0;
   let slideReads = 0;
@@ -1123,9 +1185,14 @@ test('slide timing stays local by default and armed advancement requires the con
   })).status, 200);
   assert.equal(index, 1); // Browsing and linking never takes a slide live.
   await addLink('3', 3);
+  const incomplete = await post('slide-advance/arm', { ...selection, mode: 'propresenter' });
+  assert.equal(incomplete.status, 409);
+  assert.match(incomplete.body.error, /Link every included item/);
+  assert.equal(app.slides.info().mode, 'pco');
   const readsAfterLinking = slideReads;
-  const earlyArm = await post('slide-advance/arm', selection);
+  const earlyArm = await post('slide-advance/arm', { ...selection, mode: 'hybrid' });
   assert.equal(earlyArm.status, 200);
+  assert.equal(earlyArm.body.timerDiagnostics.slideAdvance.mode, 'hybrid');
   assert.equal(earlyArm.body.timerDiagnostics.slideAdvance.waitingForStart, true);
   index = 1;
   await app.slides.poll();
@@ -1214,12 +1281,33 @@ test('slide timing stays local by default and armed advancement requires the con
   assert.equal(app.slides.info().armed, false);
   assert.equal(fixture.current, '302');
 
+  // Full control uses the same confirmed next-item command and stops if a plan edit leaves a gap.
+  failPost = false;
+  await addLink('4', 4);
+  await addLink('5', 0);
+  index = 2;
+  const full = await post('slide-advance/arm', { ...selection, mode: 'propresenter' });
+  assert.equal(full.status, 200);
+  assert.equal(full.body.timerDiagnostics.slideAdvance.mode, 'propresenter');
+  index = 3;
+  await app.slides.poll();
+  assert.equal(commandCount, 3);
+  assert.equal(fixture.current, '303');
+  await app.live.poll();
+  app.store.update(state => { state.service.items.push({ id: '9', title: 'New announcement' }); });
+  remoteNext = '304';
+  index = 4;
+  await app.slides.poll();
+  assert.equal(commandCount, 3);
+  assert.equal(app.slides.info().mode, 'pco');
+  assert.match(app.slides.info().message, /needs a slide link/);
+
   fixture.now += 11000;
   fixture.times[0].attributes.starts_at = null;
   await app.live.poll();
   assert.equal(app.slides.info().ready, false);
   assert.equal((await post('slide-advance/arm', selection)).status, 409);
-  assert.equal(commandCount, 2);
+  assert.equal(commandCount, 3);
 });
 
 

@@ -1,6 +1,6 @@
 # Updates, backups and recovery
 
-Foldback Server application updates come from versioned GitHub releases. Run them manually outside service time. They briefly stop the server and direct display. There is no updater timer, background installation or automatic OS upgrade.
+Foldback Server application updates come from versioned GitHub releases. Install them outside service time because they briefly stop the server and direct display. Installation requires an operator action.
 
 The default upstream is `CLAChurch/foldback-server`. Future stable updates can be installed with `sudo foldback-update --install latest`. Forks can supply their own `--repository OWNER/NAME`; that choice is saved after a successful online update. Public releases need no GitHub account or token on a campus server.
 
@@ -27,7 +27,7 @@ Pair the appliance and create its control-panel password before updating. The up
 
 ## Check and install future versions
 
-Open **Updates** in the producer menu and click **Check for updates**. When a newer package is available, an appliance with browser installation enabled shows **Install update**. The server and stage display briefly restart during installation. During an active Planning Center gathering or local takeover, update checks remain available. Browser installation requires **Maintenance override…** and explicit confirmation for that gathering. The appliance checks again just before restarting, so a gathering that starts while an update is preparing can stop the install. Sign in again to see the result on the Updates page.
+Foldback checks for application updates daily at 2 a.m. on the campus clock (UTC−7 year-round). A blue dot beside **Updates** in the producer menu indicates an available package. Open **Updates** to read its changelog or use **Check for updates** to check on demand. An appliance with browser installation enabled shows **Install update**. The server and stage display briefly restart during installation. During an active Planning Center gathering or local takeover, update checks remain available. Browser installation requires **Maintenance override…** and explicit confirmation for that gathering. The appliance checks again just before restarting, so a gathering that starts while an update is preparing can stop the install. Sign in again to see the result on the Updates page.
 
 The browser sends an authenticated request to the same verified appliance updater used from the console. It can install newer published packages from the official Foldback Server repository. The console remains available for offline updates, forks, and recovery. Schedule console updates outside service time. Browser installation is available starting with v0.4.4. An appliance on an older release needs one console update to install the browser update helper. For a failed browser installation, the helper's log is in `journalctl -u foldback-web-update.service`.
 

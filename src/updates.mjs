@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, constants, existsSync, fstatSync, linkSync, openSync, readSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, linkSync, openSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CAMPUS_ZONE } from './model.mjs';
 
 const repository = 'CLAChurch/foldback-server';
 const releases = `https://api.github.com/repos/${repository}/releases`;
 const parts = version => /^v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})$/.exec(version)?.slice(1).map(Number);
+const day = 24 * 60 * 60 * 1000;
+const campusClock = new Intl.DateTimeFormat('en-GB', { timeZone: CAMPUS_ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 
 function compare(a, b) {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
@@ -17,7 +20,8 @@ function updateRelease(release) {
   const manifests = assets.filter(asset => ['update.json', 'update-v2.json'].includes(asset?.name));
   if (manifests.length !== 1 || manifests[0].state !== 'uploaded' ||
       !assets.some(asset => asset?.name === `foldback-server-${tag.slice(1)}-update.tar.gz` && asset.state === 'uploaded')) return null;
-  return { tag, version: parts(tag), prerelease: release.prerelease === true, staged: manifests[0].name === 'update-v2.json' };
+  const notes = typeof release.body === 'string' ? release.body.trim().slice(0, 24000) : '';
+  return { tag, version: parts(tag), prerelease: release.prerelease === true, staged: manifests[0].name === 'update-v2.json', notes };
 }
 
 function readJob(path) {
@@ -120,12 +124,13 @@ export function createUpdateCheck(installedVersion, fetchImpl = fetch) {
       }
     }
     if (next) {
-      const { tag, prerelease } = next;
+      const { tag, prerelease, notes } = next;
       update = {
         tag,
         prerelease,
         url: `https://github.com/${repository}/releases/tag/${tag}`,
         command: `sudo foldback-update --repository ${repository} --install ${tag}`,
+        ...(notes ? { notes } : {}),
         ...(tag !== targetTag ? { targetTag } : {}),
       };
     }
@@ -139,4 +144,58 @@ export function createUpdateCheck(installedVersion, fetchImpl = fetch) {
     pending ??= check().finally(() => { pending = null; });
     return pending;
   };
+}
+
+export function createUpdateMonitor(checkRelease, { directory, installedVersion, onChange, now = Date.now, schedule = setTimeout }) {
+  const path = join(directory, 'update-availability.json');
+  let result = null;
+  let saved = '';
+  let timer;
+  let closed = false;
+  try {
+    const snapshot = readFileSync(path, 'utf8');
+    const previous = JSON.parse(snapshot);
+    if (previous?.installedVersion === installedVersion) {
+      result = previous;
+      saved = snapshot;
+    }
+  } catch { /* A missing or damaged cache will be replaced by the next successful check. */ }
+
+  async function check() {
+    const next = await checkRelease();
+    if (closed) return next;
+    const snapshot = JSON.stringify(next);
+    if (snapshot !== saved) {
+      try {
+        writeFileSync(`${path}.tmp`, snapshot, { mode: 0o600 });
+        renameSync(`${path}.tmp`, path);
+        saved = snapshot;
+      } catch (error) {
+        console.warn('Could not save the update check result:', error.message);
+      }
+    }
+    if (next !== result) {
+      result = next;
+      onChange(next);
+    }
+    return next;
+  }
+
+  function scheduleNext() {
+    const time = now();
+    const [hour, minute, second] = campusClock.format(time).split(':').map(Number);
+    // The campus clock has a fixed offset, so its days always have 24 hours.
+    const elapsed = ((hour * 60 + minute) * 60 + second) * 1000 + time % 1000;
+    const untilTwo = 2 * 60 * 60 * 1000 - elapsed;
+    timer = schedule(async () => {
+      if (closed) return;
+      scheduleNext();
+      try { await check(); }
+      catch (error) { console.warn('Scheduled update check failed:', error.message); }
+    }, untilTwo > 0 ? untilTwo : untilTwo + day);
+    timer.unref();
+  }
+
+  scheduleNext();
+  return { check, status: () => result, close: () => { closed = true; clearTimeout(timer); } };
 }

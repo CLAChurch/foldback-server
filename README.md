@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Current app prerelease is v0.6.4.** It adds a ProPresenter slide selector, pre-service video timing, and protection against PCO timer edits interrupting linked video playback. The remaining work before beta is to run the release through a full gathering on campus hardware.
+**Current app prerelease is v0.6.5.** It adds a dedicated Slide linking tab, three PCO Live control modes, and daily update checks with a changelog in the producer panel. The remaining work before beta is to run the release through a full gathering on campus hardware.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -31,7 +31,7 @@ The server works independently of the Mac or Windows machine running ProPresente
 
 ## Releases
 
-The v0.6.4 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.4 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.4 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.4) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
+The v0.6.5 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.5 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.5 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.5) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
 
 The tag workflow stages the application update in a GitHub draft. For releases that include an installer, maintainers validate the matching ISO and attach it with sources, checksums and notices before publishing.
 
@@ -81,11 +81,11 @@ On an appliance with the updater installed:
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check
-sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.4
+sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.5
 sudo foldback-update --rollback
 ```
 
-`--check` reports the latest published stable release. Development prereleases require an explicit tag. Commands shown here need the corresponding release to be published first. Run updates outside service time: the server and local display stop briefly and browser sessions must sign in again. There is no automatic update schedule.
+`--check` reports the latest published stable release. Development prereleases require an explicit tag. Commands shown here need the corresponding release to be published first. Foldback checks for application updates daily at 2 a.m. on the campus clock and shows a blue dot beside **Updates** when a package is available. Review the changelog there before installing. Installation requires a producer or console operator and briefly restarts the server and local display. Install outside service time and sign back in afterward.
 
 The updater validates checksums and package paths, checks Node/data-schema compatibility, runs application tests as the unprivileged service user, takes a private snapshot, switches code and checks server health. Failed startup restores the old code and snapshot. A normal manual rollback retains current campus settings and tokens; `--rollback --restore-state` deliberately restores the older snapshot instead. Backups contain secrets and stay on the appliance. Debian OS/security updates remain a separate maintenance step.
 
@@ -145,11 +145,13 @@ Open **Rehearsal** in the producer menu. Choose **Load selected gathering** to c
 
 ## Link ProPresenter slides
 
-Put the intended slide on ProPresenter's presentation layer, then select **Link active slide** on the corresponding running-order item. A subsequent activation of that slide during its PCO item starts Foldback's local timer. Planning Center continues to supply the active item and the default start before a linked slide is observed. Slide timing and armed advancement begin at the selected gathering’s scheduled start. Armed advancement can catch the first new slide up to three seconds after the scheduled start if Foldback saw a different slide within the three seconds before start. A slide held from rehearsal stays the baseline. If Foldback has no recent pre-start observation, advance or re-cue the linked slide after the baseline is set.
+**Slide linking** appears in the producer menu after you select a Planning Center gathering and save the ProPresenter connection. Choose a PCO item and a slide from the focused ProPresenter presentation, then select **Save slide link**. Use **Load slides** after switching presentations. **Link active slide** captures the slide currently on the presentation layer. If the catalog omits a slide ID, put the selected slide on the presentation layer so Foldback can verify it. The running-order table shows which items have links.
 
-To prepare slide-driven advancement, open **Advance PCO Live from ProPresenter → Arm for this gathering**. This opens the selector. Select a presentation in ProPresenter, use **Refresh slides** when switching presentations, and choose a **PCO running-order item** and a **ProPresenter slide**. Click **Save slide link** for each pair. If ProPresenter omits the slide ID, put the selected slide on the presentation layer so Foldback can verify it. Then click **Confirm and arm** when the selected gathering is live.
+- **PCO Live control** leaves all advancement to the producer. Existing links can still start a local Foldback timer when their PCO item is current.
+- **Hybrid control** lets the producer run the order in PCO Live and assign slide-driven transitions at selected points.
+- **ProPresenter control** requires a link for every included pre-service and service item. The slide operator can advance each subsequent item once the gathering is live. If the order changes and leaves an item unlinked, Foldback returns to PCO Live control.
 
-A newly activated linked slide can advance the exact next included item after Foldback checks the selected gathering, the current and next PCO cues, and Live control permission. Use **Disarm** before switching back to a producer calling the order in Planning Center. Foldback disarms if the advance cannot be confirmed. This flow uses simulated PCO and ProPresenter responses in tests. Verify it on a test gathering at the campus before use.
+Start the gathering in PCO Live, then explicitly arm Hybrid or ProPresenter control. A newly activated linked slide can advance the exact next included item after Foldback verifies the gathering, the current and next PCO cues, and Live control permission. The selected gathering’s scheduled start gates slide triggers. Foldback can catch a new cue within three seconds after start if it saw a different slide within the three seconds before start. A slide held from rehearsal stays the baseline. Choose **Return to PCO Live control** to stop slide-driven advancement. Foldback also disarms if an advance cannot be confirmed. Tests use simulated PCO and ProPresenter responses.
 
 ## Connect ProPresenter video timing
 

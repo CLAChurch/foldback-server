@@ -6,6 +6,7 @@ const observationFor = (key, slide) => JSON.stringify([key, slide.presentationId
 const matches = (slide, link) => slide && link &&
   slide.presentationId === link.presentationId && slide.slideId === link.slideId;
 const conflict = message => { throw Object.assign(new Error(message), { status: 409 }); };
+const incomplete = context => context.service.items.some(item => !context.getLink(item.id));
 
 export class SlideCues {
   constructor(store, propresenter, live, { now = Date.now, publish } = {}) {
@@ -34,13 +35,14 @@ export class SlideCues {
     const link = getLink(service.currentItemId);
     const nextLink = getLink(nextId);
     const key = JSON.stringify([service.id, service.timeId, service.scheduledStart, address]);
-    return { service, address, key, link, nextId, nextLink };
+    return { service, address, key, link, nextId, nextLink, getLink };
   }
 
   info() {
     const service = this.store.state.service;
     const startsAt = Date.parse(service?.scheduledStart);
-    return { armed: Boolean(this.armed), ready: Number.isFinite(startsAt) && Boolean(this.context()),
+    return { armed: Boolean(this.armed), mode: this.armed?.mode ?? 'pco',
+      ready: Number.isFinite(startsAt) && Boolean(this.context()) && this.live.ready(),
       scheduledStart: Number.isFinite(startsAt) ? service.scheduledStart : null,
       waitingForStart: Number.isFinite(startsAt) && !slideCuesStarted(service, this.now()),
       awaitingBaseline: Boolean(this.armed && this.baseline?.key !== this.armed.key),
@@ -49,10 +51,17 @@ export class SlideCues {
 
   async arm(body, canArm) {
     const context = this.context();
+    const mode = body.mode ?? 'hybrid';
+    if (!['hybrid', 'propresenter'].includes(mode)) conflict('Choose Hybrid or ProPresenter control to arm slide advancement.');
     if (this.pending || this.arming || this.armed) conflict('Slide advancement is already armed or changing.');
     if (!context || context.service.id !== body.serviceId || context.service.timeId !== body.timeId ||
         !this.live.ready()) conflict('Select a live gathering and connect ProPresenter before arming slide advancement.');
     if (!Number.isFinite(Date.parse(context.service.scheduledStart))) conflict('This gathering has no scheduled start for slide advancement.');
+    const checkLinks = candidate => {
+      if (!candidate.service.items.some(item => candidate.getLink(item.id))) conflict('Link at least one item before arming.');
+      if (mode === 'propresenter' && incomplete(candidate)) conflict('Link every included item before arming ProPresenter control.');
+    };
+    checkLinks(context);
     const attempt = {};
     this.arming = attempt;
     try {
@@ -64,8 +73,10 @@ export class SlideCues {
         if (!slide) conflict('Put a slide on the ProPresenter presentation layer before arming.');
         baseline = { key: context.key, observation: observationFor(context.key, slide) };
       }
-      if (this.arming !== attempt || !canArm() || this.context()?.key !== context.key) conflict('The armed gathering or producer session changed.');
-      this.armed = { key: context.key };
+      const latest = this.context();
+      if (this.arming !== attempt || !canArm() || latest?.key !== context.key) conflict('The armed gathering or producer session changed.');
+      checkLinks(latest);
+      this.armed = { key: context.key, mode };
       this.baseline = slideCuesStarted(context.service, this.now()) ? baseline : null;
       this.message = 'Armed for this gathering. A linked slide can advance its exact next PCO Live item.';
     } finally {
@@ -87,6 +98,7 @@ export class SlideCues {
     const context = this.context();
     const armed = this.armed;
     if (armed && context?.key !== armed.key) this.disarm('Disarmed because the gathering or a connection changed.');
+    else if (armed?.mode === 'propresenter' && incomplete(context)) this.disarm('Disarmed because an included item needs a slide link.');
     if (!context || (!context.link && !this.armed)) {
       this.baseline = null;
       return;
@@ -160,6 +172,7 @@ export class SlideCues {
               (bufferedStart && this.now() > startsAt + START_BUFFER_MS)) return false;
           const current = this.context();
           return current?.key === latest.key && slideCuesStarted(current.service, this.now()) &&
+            (armedAtRead.mode !== 'propresenter' || !incomplete(current)) &&
             current.service.activeItemTimeId === service.activeItemTimeId &&
             current.service.liveStart === service.liveStart && current.nextId === nextId && matches(slide, current.nextLink);
         };

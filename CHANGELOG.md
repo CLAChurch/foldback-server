@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.5 — Slide control modes and update notices
+
+- Add a **Slide linking** tab when a Planning Center gathering and ProPresenter connection are selected. Link catalog slides or the active slide to running-order items and review link coverage in one place.
+- Choose **PCO Live control**, **Hybrid control**, or **ProPresenter control**. Full ProPresenter control requires links for every included item. A new linked slide can advance only the verified next item of the armed gathering.
+- Check for application updates daily at 2 a.m. on the campus clock. A blue dot beside **Updates** indicates an available package. Review its changelog before choosing to install.
+
 ## 0.6.4 — ProPresenter cue setup and video timing
 
 - Add a ProPresenter slide and PCO running-order item selector under **Arm for this gathering**.

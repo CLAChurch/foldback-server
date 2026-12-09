@@ -33,3 +33,12 @@ html:has(.admin-body){scroll-behavior:auto}.admin-body{overflow:visible}
 
 .rehearsal-controls{margin-bottom:20px}
 #rehearsal .stage-message-panel{margin-top:20px}
+.update-dot{display:inline-block;width:8px;height:8px;margin-inline-start:8px;border-radius:50%;background:#6eb8ff;vertical-align:middle}
+.update-dot[hidden]{display:none}
+.update-notes{margin:0 0 12px;padding:12px 16px;border:1px solid #46545a;border-radius:8px}
+.update-notes h2{margin:0 0 8px;font-size:1rem}
+#update-notes-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.sidebar nav a[hidden]{display:none}
+#slide-linking:not([hidden]){display:grid;gap:16px}
+#slide-linking label{margin-top:12px}
+#slide-linking td{overflow-wrap:anywhere}

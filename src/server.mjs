@@ -9,7 +9,7 @@ import { activeStageMessage, displayState, overrideKey, sampleService, serviceOn
 import { PlanningCenter, connectionInfo, CALLBACK_PATH } from './pco.mjs';
 import { physicalOutputs } from './hardware.mjs';
 import { LiveSync } from './pco-live.mjs';
-import { createPanelUpdater, createUpdateCheck } from './updates.mjs';
+import { createPanelUpdater, createUpdateCheck, createUpdateMonitor } from './updates.mjs';
 import { ProPresenter, proPresenterAddress } from './propresenter.mjs';
 import { GrassValleyT2, t2Settings } from './grass-valley-t2.mjs';
 import { SlideCues } from './slide-cues.mjs';
@@ -43,11 +43,20 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
     if (store.state.manualTakeover) fail(409, 'Return to PCO Live or stop local control before changing the Planning Center connection or gathering.');
   };
   const pco = new PlanningCenter(store, { fetchImpl: pcoFetch, now: pcoNow });
-  const checkUpdates = createUpdateCheck(appVersion, updateFetch);
   const appliance = process.env.FOLDBACK_APPLIANCE === '1';
   const panelUpdater = createPanelUpdater(directory, updateRuntimeDir ?? (appliance ? '/run/foldback-web-update' : null));
   const code = pairingCode();
   const clients = new Map();
+  const updateEvent = result => `event: update-availability\ndata: ${JSON.stringify(result)}\n\n`;
+  const updates = createUpdateMonitor(createUpdateCheck(appVersion, updateFetch), {
+    directory, installedVersion: appVersion,
+    onChange(result) {
+      const event = updateEvent(result);
+      for (const [response, client] of clients) {
+        if (client.producer && sessions.valid(client.request) && response.writableLength <= 256000) response.write(event);
+      }
+    },
+  });
   let displayCount = 0;
   const attempts = new Map();
   let hashing = false;
@@ -71,7 +80,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
     displayCount,
     pco: connectionInfo(store.state),
     pcoLive: live.info(),
-    system: { version: appVersion, appliance, outputs: physicalOutputs(), webUpdate: panelUpdater.status() },
+    system: { version: appVersion, appliance, outputs: physicalOutputs(), webUpdate: panelUpdater.status(), updateAvailability: updates.status() },
     propresenter: store.state.propresenter ?? null,
     grassValleyT2: grassValleyT2.settings(),
     integrations: { pco: 'Planning Center Live synchronization with opt-in slide advance', propresenter: 'Read-only presentation-layer video timing', grassValleyT2: 'Read-only AMP clip timing' },
@@ -146,7 +155,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const files = new Map([
     ['/', ['public/index.html', 'text/html']], ['/admin', ['public/index.html', 'text/html']],
     ['/display', ['public/display.html', 'text/html']],
-    ...['app.mjs', 'pco.mjs', 'propresenter.mjs', 'service-picker.mjs', 'rehearsal.mjs', 'stage.mjs', 'display.mjs', 'styles.css', 'display.css'].map(name => [`/${name}`, [`public/${name}`, name.endsWith('.css') ? 'text/css' : 'text/javascript']]),
+    ...['app.mjs', 'pco.mjs', 'propresenter.mjs', 'service-picker.mjs', 'slide-linking.mjs', 'rehearsal.mjs', 'stage.mjs', 'display.mjs', 'styles.css', 'display.css'].map(name => [`/${name}`, [`public/${name}`, name.endsWith('.css') ? 'text/css' : 'text/javascript']]),
     ['/lib/model.mjs', ['src/model.mjs', 'text/javascript']],
     ['/fonts/AtkinsonHyperlegibleNext.ttf', ['public/fonts/AtkinsonHyperlegibleNext.ttf', 'font/ttf']],
   ]);
@@ -206,7 +215,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
             }
           });
           response.write(`retry: 2000\nevent: state\ndata: ${JSON.stringify(display())}\n\n`);
-          if (producer) response.write(displayEvent() + diagnosticEvent(display()));
+          if (producer) response.write(displayEvent() + diagnosticEvent(display()) + updateEvent(updates.status()));
           if (displayClient) publishDisplays();
           return;
         }
@@ -252,7 +261,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       const body = await readBody(request);
       if (path === '/api/updates/check' || path === '/api/updates/install') {
         let releases;
-        try { releases = await checkUpdates(); }
+        try { releases = await updates.check(); }
         catch { fail(502, 'Could not check GitHub for updates. Check the server’s internet connection and try again.'); }
         if (path.endsWith('/check')) return json(response, { ...releases, ...panelUpdater.status() });
         if (!sessions.valid(request)) fail(401, 'Please log in.');
@@ -514,7 +523,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       json(response, { error: error.status ? error.message : 'Server error. Check the server log.' }, error.status || 500);
     }
   };
-  return { handler, store, code, live, propresenter, grassValleyT2, slides, close: () => { slides.close(); live.close(); pco.close(); propresenter.close(); grassValleyT2.close(); clearTimeout(expiryTimer); clearInterval(heartbeat); for (const client of clients.keys()) client.end(); } };
+  return { handler, store, code, live, propresenter, grassValleyT2, slides, close: () => { updates.close(); slides.close(); live.close(); pco.close(); propresenter.close(); grassValleyT2.close(); clearTimeout(expiryTimer); clearInterval(heartbeat); for (const client of clients.keys()) client.end(); } };
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {
