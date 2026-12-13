@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Current app prerelease is v0.6.6.** It adds a Tools tab, one-step local takeover, and corrections to Planning Center timing. The remaining work before beta is to run the release through a full gathering on campus hardware.
+**Current app prerelease is v0.6.7.** It keeps Planning Center sync running when an item has an unusable duration and identifies affected cues in the producer panel. The remaining work before beta is to run the release through a full gathering on campus hardware.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -31,7 +31,7 @@ The server works independently of the Mac or Windows machine running ProPresente
 
 ## Releases
 
-The v0.6.6 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.6 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.6 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.6) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
+The v0.6.7 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.7 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.7 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.7) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
 
 The tag workflow stages the application update in a GitHub draft. For releases that include an installer, maintainers validate the matching ISO and attach it with sources, checksums and notices before publishing.
 
@@ -81,7 +81,7 @@ On an appliance with the updater installed:
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check
-sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.6
+sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.7
 sudo foldback-update --rollback
 ```
 

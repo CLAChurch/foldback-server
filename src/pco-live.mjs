@@ -10,6 +10,8 @@ export function pcoId(value) {
 const rel = (resource, name) => resource?.relationships?.[name]?.data;
 const text = value => typeof value === 'string' ? value.slice(0, 20000) : '';
 const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+const seconds = value => typeof value === 'string' && /^-?\d+$/.test(value) ? Number(value) : value;
+const validDuration = value => Number.isInteger(value) && value >= 0 && value <= 86400;
 const key = resource => `${resource.type}:${resource.id}`;
 const index = resources => new Map(resources.map(resource => [key(resource), resource]));
 const collectionPath = selection => `/services/v2/service_types/${pcoId(selection.serviceTypeId)}/plans/${pcoId(selection.planId)}`;
@@ -185,6 +187,10 @@ export async function readLive(get, selection, { withNext = false } = {}) {
 
 export function normalizeService(selection, snapshot, live, settings, previous, now) {
   const { plan, time, bundle, names, warnings } = snapshot;
+  const id = `pco:${selection.organizationId}:${selection.serviceTypeId}:${selection.planId}`;
+  const previousItems = previous?.id === id && previous.timeId === selection.timeId
+    ? new Map(previous.items.map(item => [item.id, item])) : new Map();
+  const durationWarnings = [];
   const records = new Map();
   const during = [];
   const preServiceItemIds = [];
@@ -198,15 +204,24 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
       if (matches.length !== 1) throw fail('Planning Center returned missing or ambiguous item timing for this service time.');
       const timing = matches[0];
       if (timing.attributes?.exclude === true) return [];
-      const { length, length_offset: offset, live_start_at: liveStart, live_end_at: liveEnd } = timing.attributes ?? {};
-      const planLength = item.attributes.length;
+      const { length: rawLength, length_offset: rawOffset, live_start_at: liveStart, live_end_at: liveEnd } = timing.attributes ?? {};
+      const length = seconds(rawLength);
+      const offset = seconds(rawOffset ?? 0);
+      const planLength = seconds(item.attributes.length);
       const recordedSeconds = (Date.parse(liveEnd) - Date.parse(liveStart)) / 1000;
-      // PCO can replace a finished ItemTime's length with the elapsed Live time.
-      // Preserve the selected-service length when it differs from the recorded time.
       const recordedLength = recordedSeconds >= 0 && Number.isInteger(length) && Math.abs(length - recordedSeconds) < 1;
-      const usePlanLength = length == null || (Number.isInteger(planLength) && (length === 0 || recordedLength));
-      const duration = usePlanLength ? planLength + (offset ?? 0) : length;
-      if (!Number.isInteger(duration) || duration < 0 || duration > 86400) throw fail('Planning Center returned an invalid item duration.');
+      const planned = Number.isSafeInteger(planLength) && planLength >= 0 && Number.isSafeInteger(offset) ? planLength + offset : null;
+      const effective = !recordedLength && validDuration(length) ? length : null;
+      let duration = effective > 0 ? effective : validDuration(planned) ? planned : null;
+      const title = text(item.attributes.title);
+      if (duration === null) {
+        const cached = previousItems.get(item.id);
+        if (!cached?.durationUnavailable && validDuration(cached?.duration)) duration = cached.duration;
+        else if (validDuration(planLength)) duration = planLength;
+        else if (effective !== null) duration = effective;
+        durationWarnings.push(`${title.slice(0, 120) || 'An untitled item'} has ${duration === null
+          ? 'no usable planned duration' : 'an invalid service duration. Foldback is using a fallback duration'}.`);
+      }
       records.set(timing.id, timing);
       if (item.attributes.service_position === 'during') during.push(timing);
       else {
@@ -214,7 +229,8 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
         preServiceSeconds += duration;
       }
       const notes = children(bundle, item, 'item_notes', 'ItemNote').filter(note => note.attributes?.category_name === settings.personNote);
-      return [{ id: item.id, title: text(item.attributes.title), description: text(item.attributes.description), duration,
+      return [{ id: item.id, title, description: text(item.attributes.description), duration: duration ?? 0,
+        ...(duration === null ? { durationUnavailable: true } : {}),
         scheduledPerson: [...new Set(children(bundle, item, 'item_assignments', 'ItemAssignment').map(assignment => names.get(assignment.id)).filter(Boolean))].join(', '),
         notes: Object.fromEntries(notes.length ? [[settings.personNote, notes.map(note => text(note.attributes.content)).join('\n')]] : []),
       }];
@@ -222,7 +238,8 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
   const scheduledStart = date(time.attributes.starts_at);
   const preServiceCue = scheduledStart ? {
     itemId: preServiceItemIds[0] ?? null,
-    startsAt: new Date(Date.parse(scheduledStart) - preServiceSeconds * 1000).toISOString(),
+    startsAt: items.some(item => preServiceItemIds.includes(item.id) && item.durationUnavailable)
+      ? null : new Date(Date.parse(scheduledStart) - preServiceSeconds * 1000).toISOString(),
     itemIds: preServiceItemIds,
   } : null;
   const ended = Boolean(date(time.attributes.live_ends_at));
@@ -258,11 +275,11 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
     status = 'complete'; message = 'This service time has finished.';
   }
   return {
-    id: `pco:${selection.organizationId}:${selection.serviceTypeId}:${selection.planId}`, source: 'pco',
+    id, source: 'pco',
     serviceTypeId: selection.serviceTypeId, planId: selection.planId, timeId: selection.timeId,
     title: [text(plan.attributes?.dates), text(plan.attributes?.title)].filter(Boolean).join(' · ') || 'Planning Center service',
     timeName: text(time.attributes.name), scheduledStart, preServiceCue, scheduledEnd: date(time.attributes.ends_at),
-    currentItemId, liveStart, activeItemTimeId, status, statusMessage: message, warnings,
+    currentItemId, liveStart, activeItemTimeId, status, statusMessage: message, warnings: [...warnings, ...durationWarnings],
     lastSuccessAt: new Date(now).toISOString(), connected: true, syncMessage: '', items,
   };
 }

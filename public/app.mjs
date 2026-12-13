@@ -549,7 +549,7 @@ function renderAdmin() {
     const preview = await api('/api/manual/preview', { revision });
     handoff = { revision, key: preview.key };
     document.querySelector('#manual-handoff-summary').textContent = preview.status === 'live'
-      ? `${preview.title} · ${preview.label} ${durationText(preview.remaining)}${preview.remaining < 0 ? ' over' : ''} at preview`
+      ? `${preview.title} · ${preview.label}${preview.remaining === null ? '' : ` ${durationText(preview.remaining)}${preview.remaining < 0 ? ' over' : ''} at preview`}`
       : preview.status === 'complete' ? 'Planning Center marks this gathering complete.'
         : 'Planning Center is waiting for this gathering to start.';
     manualDialog.showModal();
@@ -610,7 +610,7 @@ function showTimerDiagnostics(details) {
   const variance = details?.finishVariance;
   const budget = details?.endOnTime;
   document.querySelector('#diagnostic-budget').textContent = Number.isFinite(Date.parse(budget?.scheduledEnd))
-    ? `${localTime(Date.parse(budget.scheduledEnd), data.settings.timezone)} scheduled finish · ${durationText(budget.laterSeconds)} planned after this item`
+    ? `${localTime(Date.parse(budget.scheduledEnd), data.settings.timezone)} scheduled finish · ${budget.laterSeconds === null ? 'Later item lengths incomplete' : `${durationText(budget.laterSeconds)} planned after this item`}`
     : '—';
   slideLinking?.updateStatus(details?.slideAdvance);
   document.querySelector('#diagnostic-finish').textContent = !Number.isFinite(variance) ? '—'
@@ -737,7 +737,7 @@ function updateService() {
       </select>
       ${estimateHint ? `<span class="muted" id="${hintId}">Estimate until linked</span>` : ''}
     </div>`;
-    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td>${videoSource}${videoActions}${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${local ? current ? 'Live locally' : 'Local running order' : current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
+    return `<tr data-item="${escapeHTML(item.id)}" class="${current ? 'current-row' : ''}"><td><div class="row-title"><span class="order-number">${String(index + 1).padStart(2, '0')}</span><strong>${escapeHTML(item.title)}</strong>${current ? '<span class="now-tag">NOW</span>' : ''}</div><div class="row-person">${escapeHTML(data.view.people[item.id] || 'No person assigned')}</div>${item.description ? `<p class="row-description">${escapeHTML(item.description)}</p>` : ''}</td><td><input type="number" name="duration" min="0" max="1440" step="any" aria-label="${escapeHTML(item.title)} duration in minutes" value="${item.durationUnavailable ? '' : item.duration / 60}" ${data.service.source !== 'sample' ? 'disabled' : ''}></td><td><input type="checkbox" name="video" aria-label="${escapeHTML(item.title)} is a video" ${override.video ? 'checked' : ''}></td><td>${videoSource}${videoActions}${override.mediaName ? `<p class="hint">${escapeHTML(override.mediaName)}</p>` : ''}</td><td>${data.service.source !== 'sample' ? `<span class="muted">${local ? current ? 'Live locally' : 'Local running order' : current ? 'Live in PCO' : 'Advance in PCO'}</span>` : `<button data-advance="${escapeHTML(item.id)}" ${data.service.source !== 'sample' || current ? 'disabled' : ''}>${current ? 'Live in sample' : 'Take live in sample'}</button>`}</td></tr>`;
   }).join('')}</tbody></table></div><p class="hint table-note">${data.service.source === 'sample' ? 'Sample controls affect this preview and TV display only.' : data.service.localControl ? 'Use the local takeover controls to move through this cached order.' : 'This running order is read-only. Advance items in PCO Live; changes sync automatically.'}</p>`;
 }
 

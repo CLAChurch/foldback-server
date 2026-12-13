@@ -103,6 +103,48 @@ test('recorded lengths do not replace planned pre-service or remaining running-o
   assert.equal(clocks(display).projectedEnd, NOW + 1500000);
 });
 
+test('an invalid duration keeps the gathering live and reports fallback or unavailable time', async t => {
+  const state = await setup(t);
+  const { fixture, sync } = state;
+  const selectedTime = id => fixture.itemTimes.find(time => time.id === '30' + id).attributes;
+  fixture.items[0].attributes.length = 120;
+  Object.assign(selectedTime('1'), { length: 147, length_offset: -200 });
+  fixture.advance('302', fixture.now + 147000);
+  selectedTime('2').length = '420';
+  fixture.now += 147000;
+  await sync.poll();
+  let display = view(state);
+  assert.equal(display.service.connected, true);
+  assert.equal(display.service.currentItemId, '2');
+  assert.equal(clocks(display).remaining, 420);
+  assert.equal(display.service.items.find(item => item.id === '1').duration, 300);
+  assert.match(display.service.warnings[0], /Welcome.*fallback/);
+
+  fixture.items[2].attributes.length = null;
+  selectedTime('3').length = 'bad';
+  fixture.now += 10000;
+  await sync.select({ ...SELECTION, timeId: '31' });
+  await sync.select(SELECTION);
+  display = view(state);
+  assert.equal(display.service.connected, true);
+  assert.equal(display.service.items.find(item => item.id === '1').duration, 120);
+  assert.equal(display.service.items.find(item => item.id === '3').durationUnavailable, true);
+  assert.match(display.service.warnings.join(' '), /Campus video.*no usable planned duration/);
+  assert.equal(clocks(display).remaining, 410);
+  assert.equal(clocks(display).available, null);
+  assert.equal(clocks(display).projectedEnd, null);
+
+  fixture.advance('303', fixture.now);
+  await sync.poll();
+  assert.equal(clocks(view(state)).remaining, null);
+  assert.equal(clocks(view(state)).available, 623);
+  selectedTime('3').length = 60;
+  fixture.now += 10000;
+  await sync.poll();
+  assert.equal(clocks(view(state)).remaining, 50);
+  assert.doesNotMatch(view(state).service.warnings.join(' '), /Campus video/);
+});
+
 test('skips and backtracking follow authoritative item starts instead of resetting to local polling time', async t => {
   const state = await setup(t); const { fixture, store, sync } = state;
   fixture.now += 120000; fixture.advance('303', fixture.now - 10000); await sync.poll();

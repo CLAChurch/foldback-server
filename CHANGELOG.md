@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.7 — Planning Center duration recovery
+
+- Keep Planning Center Live in sync when an individual cue has an unusable duration.
+- Reuse the last known length for the same cue and gathering or the base plan length when available. Identify cues with fallback durations in the producer panel.
+- Show a dash on timers that depend on an unknown duration and retain the cue in the running order.
+
 ## 0.6.6 — Producer tools and timing fixes
 
 - Add **Tools** with connection checks for Planning Center, ProPresenter, and Grass Valley T2, plus a downloadable log of recent activity.
