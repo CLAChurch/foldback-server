@@ -81,6 +81,28 @@ test('10:42 clock example and later edits preserve the original start, video fla
   assert.equal(store.state.service.items[1].title, 'Renamed welcome');
 });
 
+test('recorded lengths do not replace planned pre-service or remaining running-order times', async t => {
+  const state = await setup(t, { select: false });
+  const { fixture, sync } = state;
+  const setLength = (id, base, length, offset, recorded) => {
+    fixture.items.find(item => item.id === id).attributes.length = base;
+    Object.assign(fixture.itemTimes.find(time => time.id === '30' + id).attributes, {
+      length, length_offset: offset,
+      live_start_at: new Date(fixture.now - 600000).toISOString(),
+      live_end_at: new Date(fixture.now - 600000 + recorded * 1000).toISOString(),
+    });
+  };
+  setLength('5', 300, 276, 0, 276);
+  setLength('3', 660, 147, -60, 147);
+  setLength('4', 500, 300, 0, 240);
+  await sync.select(SELECTION);
+  const display = view(state);
+  assert.deepEqual(display.service.items.map(item => item.duration), [300, 300, 300, 600, 300]);
+  assert.equal(display.service.preServiceCue.startsAt, '2026-11-22T17:25:00.000Z');
+  assert.equal(clocks(display).laterSeconds, 1200);
+  assert.equal(clocks(display).projectedEnd, NOW + 1500000);
+});
+
 test('skips and backtracking follow authoritative item starts instead of resetting to local polling time', async t => {
   const state = await setup(t); const { fixture, store, sync } = state;
   fixture.now += 120000; fixture.advance('303', fixture.now - 10000); await sync.poll();

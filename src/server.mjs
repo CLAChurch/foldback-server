@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 import { Store } from './store.mjs';
 import { Sessions, pairingCode, hashPassword, verifyPassword } from './auth.mjs';
-import { activeStageMessage, displayState, overrideKey, sampleService, serviceOnStage, stageMessageItem, updateProtection, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from './model.mjs';
+import { activeStageMessage, displayState, overrideKey, pcoFresh, sampleService, serviceOnStage, stageMessageItem, updateProtection, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from './model.mjs';
 import { PlanningCenter, connectionInfo, CALLBACK_PATH } from './pco.mjs';
 import { physicalOutputs } from './hardware.mjs';
 import { LiveSync } from './pco-live.mjs';
@@ -15,6 +15,7 @@ import { GrassValleyT2, t2Settings } from './grass-valley-t2.mjs';
 import { SlideCues } from './slide-cues.mjs';
 import { timerDiagnostics } from './timer-diagnostics.mjs';
 import { manualTakeover } from './manual-takeover.mjs';
+import { connectionNames, createToolsLog } from './tools.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const appVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
@@ -37,6 +38,10 @@ export function createDisplayHandler(handler) {
 
 export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(root, 'data'), secure = false, pcoFetch, pcoNow, pcoAutomatic = true, updateFetch, proPresenterFetch, t2Connect, updateRuntimeDir } = {}) {
   const store = new Store(directory);
+  const toolsLog = createToolsLog(directory);
+  toolsLog.record('Server', `Foldback v${appVersion} started.`);
+  const checks = new Map();
+  const checking = new Map();
   const sessions = new Sessions();
   const manual = manualTakeover(store, pcoNow);
   const requirePcoSelectionChange = () => {
@@ -50,7 +55,11 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const updateEvent = result => `event: update-availability\ndata: ${JSON.stringify(result)}\n\n`;
   const updates = createUpdateMonitor(createUpdateCheck(appVersion, updateFetch), {
     directory, installedVersion: appVersion,
+    onScheduledError: () => toolsLog.record('Updates', 'The scheduled GitHub update check failed. Check the internet connection or try again from Updates.', 'warning'),
     onChange(result) {
+      const message = result.update ? `${result.update.tag} is available to install.`
+        : result.blockingRelease ? 'An update is waiting for a prerequisite package.' : 'Foldback is up to date.';
+      toolsLog.observe('update-check', 'Updates', message, result.blockingRelease ? 'warning' : 'info');
       const event = updateEvent(result);
       for (const [response, client] of clients) {
         if (client.producer && sessions.valid(client.request) && response.writableLength <= 256000) response.write(event);
@@ -95,6 +104,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   };
   const publish = () => {
     if (store.state.stageMessage && !activeStageMessage(store.state)) store.state.stageMessage = null;
+    observeTools();
     const view = display();
     const event = `event: state\ndata: ${JSON.stringify(view)}\n\n`;
     let details;
@@ -114,12 +124,94 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
     expiryTimer.unref();
   };
   scheduleMessageExpiry();
-  const heartbeat = setInterval(publish, 10000);
+  const heartbeat = setInterval(() => { observeUpdateJob(); publish(); }, 10000);
   heartbeat.unref();
   const propresenter = new ProPresenter(store, { publish, fetchImpl: proPresenterFetch });
   const grassValleyT2 = new GrassValleyT2(store, { publish, connect: t2Connect });
   const live = new LiveSync(store, pco, { publish, ...(pcoNow ? { now: pcoNow } : {}), automatic: pcoAutomatic });
   const slides = new SlideCues(store, propresenter, live, { publish, now: pcoNow });
+  const configured = {
+    pco: () => Boolean(store.state.pco),
+    propresenter: () => Boolean(propresenter.address()),
+    'grass-valley-t2': () => Boolean(grassValleyT2.settings()),
+  };
+  const connectionTests = {
+    pco: () => pco.read(async get => {
+      const result = await get('/services/v2/service_types?per_page=1');
+      if (!Array.isArray(result.data)) fail(502, 'Planning Center returned an unexpected response.');
+    }),
+    propresenter: () => propresenter.test(),
+    'grass-valley-t2': () => grassValleyT2.test(),
+  };
+  function resetCheck(source) {
+    checks.delete(source);
+    checking.delete(source);
+  }
+  async function checkConnection(source, operation = connectionTests[source]) {
+    if (!configured[source]()) fail(400, `Configure ${connectionNames[source]} in Connections first.`);
+    if (checking.has(source)) fail(409, 'A connection check is already in progress.');
+    const attempt = {};
+    checking.set(source, attempt);
+    const save = ok => {
+      checks.set(source, { ok, checkedAt: new Date().toISOString() });
+      toolsLog.record(connectionNames[source], ok ? 'Connection test passed.' : 'Connection test failed. Check the settings in Connections.', ok ? 'info' : 'warning');
+    };
+    try {
+      await operation();
+      if (checking.get(source) !== attempt) fail(409, 'The connection changed. Run the check again.');
+      save(true);
+    } catch (error) {
+      if (checking.get(source) === attempt && ![409, 429].includes(error.status)) save(false);
+      throw error;
+    } finally {
+      if (checking.get(source) === attempt) checking.delete(source);
+    }
+  }
+  function observeTools() {
+    const { service, pcoSelection } = store.state;
+    const fresh = pcoFresh(service, (pcoNow ?? Date.now)());
+    toolsLog.observe('pco-sync', 'Planning Center', pcoSelection
+      ? fresh ? 'Selected gathering is syncing.' : 'The selected gathering has stale sync data. Foldback will retry.' : null,
+    fresh ? 'info' : 'warning');
+    const { armed, message } = slides.info();
+    toolsLog.observe('slide-control', 'Slide control', message || null,
+      armed || message === 'Slide advancement is off.' ? 'info' : 'warning');
+    for (const [source, player] of [['propresenter', propresenter], ['grass-valley-t2', grassValleyT2]]) {
+      const playback = player.playback();
+      const missed = !playback && player.diagnostic();
+      toolsLog.observe(source + '-timing', connectionNames[source], playback ? 'Reading linked clip timing.'
+        : missed ? 'Linked clip timing is unavailable. See Timer diagnostics for the current item.' : null, missed ? 'warning' : 'info');
+    }
+  }
+  function observeUpdateJob() {
+    const job = panelUpdater.status().job;
+    const phase = { queued: 'queued', installing: 'installing', installed: 'installed', blocked: 'blocked by an active gathering', failed: 'failed' };
+    if (job && Object.hasOwn(phase, job.state)) {
+      toolsLog.observe('update-job', 'Updates', `${job.tag} update ${phase[job.state]}.`,
+        ['failed', 'blocked'].includes(job.state) ? 'warning' : 'info');
+    }
+  }
+  function toolsStatus() {
+    observeTools();
+    observeUpdateJob();
+    const { service, pcoSelection } = store.state;
+    const players = { propresenter, 'grass-valley-t2': grassValleyT2 };
+    const connections = Object.entries(connectionNames).map(([id, name]) => {
+      const check = checks.get(id);
+      const base = { id, name, configured: configured[id](), checkedAt: check?.checkedAt ?? null };
+      if (!base.configured) return { ...base, status: 'Not configured', detail: 'Set up this connection in Connections.' };
+      if (id === 'pco' && pcoSelection) {
+        const fresh = pcoFresh(service, (pcoNow ?? Date.now)());
+        return { ...base, status: fresh ? 'Syncing' : 'Sync delayed', checkedAt: service?.lastSuccessAt ?? base.checkedAt,
+          detail: fresh ? 'Foldback is receiving data for the selected gathering.' : service?.syncMessage || 'Waiting for fresh data for the selected gathering.' };
+      }
+      if (players[id]?.playback()) return { ...base, status: 'Reading playback', detail: 'Foldback is reading live clip timing.' };
+      if (players[id]?.diagnostic()) return { ...base, status: 'Playback timing unavailable', detail: players[id].diagnostic() };
+      return { ...base, status: check ? check.ok ? 'Last check passed' : 'Last check failed' : 'Ready to check',
+        detail: check ? '' : 'Run a connection check to verify reachability.' };
+    });
+    return { connections, logs: toolsLog.entries() };
+  }
   const json = (response, data, statusCode = 200, headers = {}) => {
     response.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8', ...headers });
     response.end(JSON.stringify(data));
@@ -155,7 +247,7 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
   const files = new Map([
     ['/', ['public/index.html', 'text/html']], ['/admin', ['public/index.html', 'text/html']],
     ['/display', ['public/display.html', 'text/html']],
-    ...['app.mjs', 'pco.mjs', 'propresenter.mjs', 'service-picker.mjs', 'slide-linking.mjs', 'rehearsal.mjs', 'stage.mjs', 'display.mjs', 'styles.css', 'display.css'].map(name => [`/${name}`, [`public/${name}`, name.endsWith('.css') ? 'text/css' : 'text/javascript']]),
+    ...['app.mjs', 'pco.mjs', 'propresenter.mjs', 'service-picker.mjs', 'slide-linking.mjs', 'rehearsal.mjs', 'stage.mjs', 'display.mjs', 'tools.mjs', 'styles.css', 'display.css'].map(name => [`/${name}`, [`public/${name}`, name.endsWith('.css') ? 'text/css' : 'text/javascript']]),
     ['/lib/model.mjs', ['src/model.mjs', 'text/javascript']],
     ['/fonts/AtkinsonHyperlegibleNext.ttf', ['public/fonts/AtkinsonHyperlegibleNext.ttf', 'font/ttf']],
   ]);
@@ -182,8 +274,9 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
               requirePcoSelectionChange();
               slides.disarm('Disarmed because the Planning Center connection changed.');
               await pco.callback(url.searchParams, binding, token => sessions.validToken(token), originOf(request));
+              resetCheck('pco');
               // A completed sign-in is distinct from proof that Services is accessible.
-              await pco.verify();
+              await checkConnection('pco', () => pco.verify());
             });
             publish();
             response.writeHead(303, { Location: '/admin#connections', 'Set-Cookie': oauthCookie('', 0) });
@@ -225,7 +318,12 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         }
         if (path === '/api/updates/status') {
           if (!sessions.valid(request)) fail(401, 'Please log in.');
+          observeUpdateJob();
           return json(response, panelUpdater.status());
+        }
+        if (path === '/api/tools') {
+          if (!sessions.valid(request)) fail(401, 'Please log in.');
+          return json(response, toolsStatus());
         }
         const file = files.get(path);
         if (!file) fail(404, 'Not found.');
@@ -259,10 +357,20 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       }
       if (!sessions.valid(request)) fail(401, 'Please log in.');
       const body = await readBody(request);
+      if (path === '/api/tools/check') {
+        const source = choice(body.source, Object.keys(connectionNames));
+        if (source === 'pco') requirePrivateTransport(request);
+        await checkConnection(source);
+        if (!sessions.valid(request)) fail(401, 'Please log in.');
+        return json(response, toolsStatus());
+      }
       if (path === '/api/updates/check' || path === '/api/updates/install') {
         let releases;
         try { releases = await updates.check(); }
-        catch { fail(502, 'Could not check GitHub for updates. Check the server’s internet connection and try again.'); }
+        catch {
+          toolsLog.record('Updates', 'Could not check GitHub. Verify the server’s internet connection.', 'warning');
+          fail(502, 'Could not check GitHub for updates. Check the server’s internet connection and try again.');
+        }
         if (path.endsWith('/check')) return json(response, { ...releases, ...panelUpdater.status() });
         if (!sessions.valid(request)) fail(401, 'Please log in.');
         if (!releases.update || body.tag !== releases.update.tag) fail(409, 'Check for updates again and select the available release.');
@@ -270,7 +378,9 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         if (protection && body.maintenanceFor !== protection.gathering) {
           fail(409, `${protection.message} Use the maintenance override to install now.`);
         }
-        return json(response, { job: panelUpdater.enqueue(releases.update.tag, protection?.gathering) }, 202);
+        const job = panelUpdater.enqueue(releases.update.tag, protection?.gathering);
+        observeUpdateJob();
+        return json(response, { job }, 202);
       }
       if (path.startsWith('/api/pco/')) {
         if (path !== '/api/pco/defer') requirePrivateTransport(request);
@@ -284,9 +394,9 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
           if (['service-types', 'plans', 'times'].includes(kind)) return json(response, await live.browse(kind, body));
           if (path === '/api/pco/select') await live.select(body);
           else if (path === '/api/pco/stop') live.stop();
-          else if (path === '/api/pco/save') pco.save(body, originOf(request));
-          else if (path === '/api/pco/test') await pco.verify();
-          else if (path === '/api/pco/disconnect') pco.disconnect();
+          else if (path === '/api/pco/save') { pco.save(body, originOf(request)); resetCheck('pco'); }
+          else if (path === '/api/pco/test') await checkConnection('pco', () => pco.verify());
+          else if (path === '/api/pco/disconnect') { pco.disconnect(); resetCheck('pco'); }
           else if (path === '/api/pco/defer') store.update(state => { state.pcoDeferred = true; });
           else if (path === '/api/pco/authorize') {
             const started = pco.start(sessions.token(request), originOf(request));
@@ -318,14 +428,17 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         slides.disarm();
       } else if (path === '/api/manual/start') {
         manual.start(body);
+        toolsLog.record('Local control', Object.hasOwn(body, 'advanceFrom') ? 'Took local control and advanced one item.' : 'Took local control.');
         slides.disarm('Disarmed because local control took over.');
       } else if (path === '/api/manual/move') {
         choice(body.direction, ['previous', 'next']);
         manual.move(body);
+        toolsLog.record('Local control', body.direction === 'next' ? 'Advanced the local running order.' : 'Moved to the previous local item.');
       } else if (path === '/api/manual/preview') {
         return json(response, manual.preview(body));
       } else if (path === '/api/manual/resume') {
         manual.resume(body);
+        toolsLog.record('Local control', 'Returned to PCO Live.');
       } else if (path === '/api/manual/stop') {
         await live.manual(() => {
           if (!sessions.valid(request)) fail(401, 'Please log in.');
@@ -381,9 +494,10 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         const host = text(body.host, 15);
         if (host && !proPresenterAddress(host, body.port)) fail(400, 'Enter a private IPv4 address and a port from 1 to 65535.');
         store.update(state => { state.propresenter = host ? { host, port: body.port } : null; });
+        resetCheck('propresenter');
         slides.disarm('Disarmed because the ProPresenter connection changed.');
       } else if (path === '/api/propresenter/test') {
-        await propresenter.test();
+        await checkConnection('propresenter');
         return json(response, { ok: true });
       } else if (path === '/api/propresenter/test-playback') {
         const address = propresenter.address();
@@ -419,8 +533,9 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
         const config = host ? t2Settings(host, body.channel, body.frameRate) : null;
         if (host && !config) fail(400, 'Enter a private IPv4 address, an AMP player channel, and a frame rate.');
         store.update(state => { state.grassValleyT2 = config; });
+        resetCheck('grass-valley-t2');
       } else if (path === '/api/grass-valley-t2/test') {
-        await grassValleyT2.test();
+        await checkConnection('grass-valley-t2');
         return json(response, { ok: true });
       } else if (path === '/api/propresenter/slides') {
         const address = propresenter.address();
@@ -519,7 +634,10 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       return json(response, adminState());
     } catch (error) {
       if (response.headersSent) return response.destroy();
-      if (!error.status) console.error('Request failed:', error.message);
+      if (!error.status) {
+        console.error('Request failed:', error.message);
+        toolsLog.record('Server', 'A control panel request encountered an internal error.', 'error');
+      }
       json(response, { error: error.status ? error.message : 'Server error. Check the server log.' }, error.status || 500);
     }
   };

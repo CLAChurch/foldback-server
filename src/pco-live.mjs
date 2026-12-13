@@ -198,10 +198,13 @@ export function normalizeService(selection, snapshot, live, settings, previous, 
       if (matches.length !== 1) throw fail('Planning Center returned missing or ambiguous item timing for this service time.');
       const timing = matches[0];
       if (timing.attributes?.exclude === true) return [];
-      const { length, length_offset: offset } = timing.attributes ?? {};
+      const { length, length_offset: offset, live_start_at: liveStart, live_end_at: liveEnd } = timing.attributes ?? {};
       const planLength = item.attributes.length;
-      // An ItemTime can carry zero even when the plan item has a scheduled length.
-      const usePlanLength = length == null || (length === 0 && Number.isInteger(planLength));
+      const recordedSeconds = (Date.parse(liveEnd) - Date.parse(liveStart)) / 1000;
+      // PCO can replace a finished ItemTime's length with the elapsed Live time.
+      // Preserve the selected-service length when it differs from the recorded time.
+      const recordedLength = recordedSeconds >= 0 && Number.isInteger(length) && Math.abs(length - recordedSeconds) < 1;
+      const usePlanLength = length == null || (Number.isInteger(planLength) && (length === 0 || recordedLength));
       const duration = usePlanLength ? planLength + (offset ?? 0) : length;
       if (!Number.isInteger(duration) || duration < 0 || duration > 86400) throw fail('Planning Center returned an invalid item duration.');
       records.set(timing.id, timing);

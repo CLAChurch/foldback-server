@@ -5,6 +5,7 @@ import { renderPlanningCenter } from '/pco.mjs';
 import { createServicePicker } from '/service-picker.mjs';
 import { createProPresenterPicker } from '/propresenter.mjs';
 import { createSlideLinking } from '/slide-linking.mjs';
+import { createToolsPage } from '/tools.mjs';
 const app = document.querySelector('#app');
 let data;
 let stage;
@@ -59,6 +60,7 @@ function renderAdmin() {
       <a href="#campus-settings">Campus setup</a>
       <a href="#connections">Connections</a>
       <a href="#updates">Updates<span class="update-dot" aria-hidden="true" hidden></span></a>
+      <a href="#tools">Tools</a>
       <a href="#access">Password</a>
     </nav><div class="sidebar-bottom"><span>BC PACIFIC</span><strong>UTC−7, year-round</strong><button id="logout" class="text-button">Log out</button></div></aside><main class="workspace"><header><div><div class="eyebrow">PRODUCER CONTROL PANEL</div><h1 id="page-title">Service preview</h1></div><a class="button primary" href="/display" target="_blank" rel="noopener">Open TV display</a></header>
     <section id="service" data-page hidden><div class="service-toolbar"><div><span class="status-pill">SAMPLE MODE</span><strong id="service-title">No service selected</strong><span id="service-end"></span></div><button id="load-sample">Load sample service</button></div><section class="panel service-picker-panel" id="service-picker"></section>
@@ -78,6 +80,7 @@ function renderAdmin() {
         <div><dt>Timer source</dt><dd id="diagnostic-source"></dd></div>
         <div><dt>Status</dt><dd id="diagnostic-detail"></dd></div>
         <div><dt>Projected finish</dt><dd id="diagnostic-finish"></dd></div>
+        <div><dt>End-on-time inputs</dt><dd id="diagnostic-budget"></dd></div>
       </dl>
     </section>
     <section class="panel preflight" id="manual-control" aria-labelledby="manual-heading" hidden>
@@ -85,6 +88,7 @@ function renderAdmin() {
       <p id="manual-status" class="hint" role="status"></p>
       <div class="pco-actions">
         <button id="manual-start" type="button">Take local control</button>
+        <button id="manual-start-next" type="button">Take over and advance</button>
         <button id="manual-prev" type="button">Previous item</button>
         <button id="manual-next" type="button" class="primary">Next item</button>
         <button id="manual-preview" type="button">Preview return to PCO Live</button>
@@ -101,6 +105,7 @@ function renderAdmin() {
     </dialog><div class="preview-heading"><h2>What the host sees</h2><span>1920 × 1080 · scaled to fit</span></div><section class="preview-wrap"><div id="preview"></div></section><p class="overflow-warning" id="overflow-warning" role="status" hidden></p><p class="preview-note">The TV runs independently. Closing this control panel leaves the display running.</p><section class="panel run-panel"><div class="panel-heading"><div><div class="eyebrow">PREPARE THE SERVICE</div><h2>Running order</h2></div><span class="muted">Video flags follow the item</span></div><div id="running-order"></div></section></section>
     <section id="rehearsal" data-page hidden></section>
     <section id="slide-linking" data-page hidden></section>
+    <section id="tools" data-page hidden></section>
     <section class="panel admin-settings-page" id="campus-settings" data-page hidden><form id="settings-form"><label>Campus name<input name="campus" required maxlength="60"></label><label>Foldback output<select name="output"><option value="direct">Direct HDMI or DisplayPort</option><option value="propresenter">ProPresenter routing</option></select></label><p class="hint">On the installed appliance, the TV starts automatically in direct mode. ProPresenter mode stops the local renderer and keeps the display URL available.</p><label>Resolve item person from<select name="personMode"><option value="scheduled-fallback">Scheduled person, then item note</option><option value="scheduled">Scheduled person only</option><option value="note">Item note only</option></select></label><label>Person item-note field<input name="personNote" maxlength="80" placeholder="Person"></label><label>Preferred network<select name="networkPreference"><option value="ethernet">Wired Ethernet</option><option value="wifi">Wi-Fi</option></select></label><p class="hint">On the installed server, use the local console and sudo nmtui to connect Ethernet or Wi-Fi. The preference here is saved for campus setup.</p><div class="timezone-field"><span>Campus clock</span><strong>BC Pacific · UTC−7 year-round</strong></div><button class="primary" type="submit">Save campus settings</button></form></section>
     <section class="panel admin-settings-page" id="connections" data-page hidden><div class="eyebrow">CAMPUS CONNECTIONS</div><h2>Service & display</h2><div id="pco-setup"></div><div id="propresenter-setup"></div><div id="t2-setup"></div><label>Stable TV display URL<input id="display-url" readonly></label><button id="copy-url">Copy display URL</button><p class="hint">Use this server’s campus LAN address on another computer. This display URL requires no control panel password.</p></section><section class="panel admin-settings-page" id="access" data-page hidden><div class="eyebrow">PRODUCER ACCESS</div><h2>Change password</h2><form id="password-form"><label>Current password<input type="password" name="currentPassword" autocomplete="current-password" required></label><label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required></label><label>Confirm new password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="256" required></label><button type="submit">Update password</button></form></section>
     <footer>Campus Foldback <span>Planning Center Live sync</span></footer></main></div>`;
@@ -125,11 +130,13 @@ function renderAdmin() {
   const menu = [...document.querySelectorAll('.sidebar nav a')];
   const heading = document.querySelector('#page-title');
   heading.tabIndex = -1;
+  let toolsPage;
   function showPage(focus = false) {
     const destination = document.getElementById(location.hash.slice(1));
     const requested = destination?.closest('[data-page]');
     const page = requested && menu.some(link => link.hash === `#${requested.id}` && !link.hidden) ? requested : pages[0];
     for (const section of pages) section.hidden = section !== page;
+    toolsPage?.show(page.id === 'tools');
     for (const link of menu) {
       const selected = link.hash === `#${page.id}`;
       link.classList.toggle('active', selected);
@@ -145,6 +152,7 @@ function renderAdmin() {
     else window.scrollTo(0, 0);
   }
   navigation = new AbortController();
+  toolsPage = createToolsPage(document.querySelector('#tools'), api, navigation.signal);
   window.addEventListener('hashchange', () => showPage(true), { signal: navigation.signal });
   const slideLink = document.querySelector('.sidebar a[href="#slide-linking"]');
   slideLinking = createSlideLinking(document.querySelector('#slide-linking'), {
@@ -526,6 +534,13 @@ function renderAdmin() {
     updateService();
   };
   runManual('start', () => changeControl('start', { serviceId: data.service.id, timeId: data.service.timeId }));
+  runManual('start-next', () => {
+    const { id: serviceId, timeId, currentItemId, items } = data.view.service;
+    const next = items[items.findIndex(item => item.id === currentItemId) + 1];
+    if (next && confirm(`Take local control and start ${next.title}? The stage display will follow Foldback until you return to PCO Live.`)) {
+      return changeControl('start', { serviceId, timeId, advanceFrom: currentItemId, advanceTo: next.id });
+    }
+  });
   for (const [button, direction] of [['prev', 'previous'], ['next', 'next']]) {
     runManual(button, () => changeControl('move', { direction, revision: data.manualRevision }));
   }
@@ -593,6 +608,10 @@ function showTimerDiagnostics(details) {
   document.querySelector('#diagnostic-source').textContent = details?.source ?? 'Unavailable';
   document.querySelector('#diagnostic-detail').textContent = details?.detail || '—';
   const variance = details?.finishVariance;
+  const budget = details?.endOnTime;
+  document.querySelector('#diagnostic-budget').textContent = Number.isFinite(Date.parse(budget?.scheduledEnd))
+    ? `${localTime(Date.parse(budget.scheduledEnd), data.settings.timezone)} scheduled finish · ${durationText(budget.laterSeconds)} planned after this item`
+    : '—';
   slideLinking?.updateStatus(details?.slideAdvance);
   document.querySelector('#diagnostic-finish').textContent = !Number.isFinite(variance) ? '—'
     : variance === 0 ? 'Projected on time'
@@ -603,16 +622,19 @@ function updateManualControls(view) {
   const service = view.service;
   const local = Boolean(service?.localControl);
   const connected = pcoFresh(service, view.serverTime);
-  const canTakeOver = service?.source === 'pco' && !connected && service.status !== 'complete' && service.items.length > 0;
+  const canTakeOver = service?.source === 'pco' && service.status !== 'complete' && service.items.length > 0;
+  const index = service?.items.findIndex(item => item.id === service.currentItemId) ?? -1;
+  const canAdvance = canTakeOver && index + 1 < service.items.length;
   document.querySelector('#manual-control').hidden = !local && !canTakeOver;
-  document.querySelector('#manual-start').hidden = local || !canTakeOver;
+  document.querySelector('#manual-start').hidden = local || !canTakeOver || connected;
+  document.querySelector('#manual-start-next').hidden = local || !canAdvance;
   document.querySelector('#manual-status').textContent = local
     ? connected ? 'Planning Center reconnected. Preview its current state before returning to Live.'
       : 'The stage is following the cached running order on this server.'
-    : 'Planning Center Live is unavailable. You can run the cached order from this panel.';
+    : connected ? 'If PCO Live misses a cue, take over and advance the stage display from the cached order.'
+      : 'Planning Center Live is unavailable. You can run the cached order from this panel.';
   for (const id of ['prev', 'next', 'preview', 'stop']) document.querySelector('#manual-' + id).hidden = !local;
   if (!local) return;
-  const index = service.items.findIndex(item => item.id === service.currentItemId);
   const complete = service.status === 'complete';
   document.querySelector('#manual-prev').disabled = !complete && index <= 0;
   const next = document.querySelector('#manual-next');

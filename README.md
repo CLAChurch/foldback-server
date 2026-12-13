@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Current app prerelease is v0.6.5.** It adds a dedicated Slide linking tab, three PCO Live control modes, and daily update checks with a changelog in the producer panel. The remaining work before beta is to run the release through a full gathering on campus hardware.
+**Current app prerelease is v0.6.6.** It adds a Tools tab, one-step local takeover, and corrections to Planning Center timing. The remaining work before beta is to run the release through a full gathering on campus hardware.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -31,7 +31,7 @@ The server works independently of the Mac or Windows machine running ProPresente
 
 ## Releases
 
-The v0.6.5 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.5 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.5 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.5) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
+The v0.6.6 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.6 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.6 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.6) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
 
 The tag workflow stages the application update in a GitHub draft. For releases that include an installer, maintainers validate the matching ISO and attach it with sources, checksums and notices before publishing.
 
@@ -81,7 +81,7 @@ On an appliance with the updater installed:
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check
-sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.5
+sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.6
 sudo foldback-update --rollback
 ```
 
@@ -137,7 +137,11 @@ While waiting for the selected gathering, the stage display and preview count do
 
 ## Local takeover and timer diagnostics
 
-When PCO Live is unavailable, open **Local takeover** in Service preview and take control of the cached order. Use **Previous item** or **Next item** from the producer panel. When Planning Center reconnects, preview the current PCO item and timer before returning to Live. **Timer diagnostics** identifies the timer source, shows playback fallback reasons, and reports projected finish variance.
+When PCO Live misses a cue, choose **Service preview → Local takeover → Take over and advance** to start the next item on the stage display. Use **Take local control** during a sync outage to keep the current cue when taking over. Use **Previous item** or **Next item** to move through the cached order. Preview the current PCO item and timer before returning to Live. **Timer diagnostics** shows the timer source, playback fallback reasons, projected finish variance, and end-on-time inputs.
+
+**Tools** shows Planning Center sync and ProPresenter and Grass Valley T2 playback status. Use **Check connection** to test a configured integration. The recent activity log includes connection tests, timing interruptions, slide control, update status and server events. The latest 200 entries stay on the server across restarts and can be downloaded from the producer panel.
+
+For a pre-service item, **To end on time** reserves enough time for later pre-service items before the scheduled service start. A main service item started early uses its budget from the scheduled start.
 
 ## Rehearse the running order
 

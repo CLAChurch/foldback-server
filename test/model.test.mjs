@@ -19,6 +19,27 @@ test('10:42 acceptance example; later edit recalculates without changing live st
   assert.equal(localTime(value.projectedEnd), '11:04 AM');
   assert.equal(state.service.liveStart, new Date(start).toISOString());
 });
+test('early PCO items cannot borrow idle time from before their allotted start', () => {
+  const state = fixture();
+  const early = start - 600000;
+  const { service } = state;
+  service.source = 'pco';
+  service.scheduledStart = new Date(start).toISOString();
+  service.liveStart = new Date(early).toISOString();
+  assert.equal(clocks(displayState(state, early)).available, 180);
+  assert.equal(clocks(displayState(state, start + 1000)).available, 179);
+
+  service.scheduledEnd = new Date(start + 30 * 60000).toISOString();
+  service.items.unshift({ id: 'countdown', title: 'Countdown', duration: 300 });
+  service.preServiceCue = { itemId: 'countdown', itemIds: ['countdown'] };
+  service.currentItemId = 'countdown';
+  assert.equal(clocks(displayState(state, early)).available, 300);
+  assert.equal(clocks(displayState(state, start - 125000)).available, 125);
+  assert.equal(clocks(displayState(state, start + 1000)).available, -1);
+  service.items.splice(1, 0, { id: 'next-pre', title: 'Pre-service video', duration: 60 });
+  service.preServiceCue.itemIds.push('next-pre');
+  assert.equal(clocks(displayState(state, start - 125000)).available, 65);
+});
 test('regular overrun stays steady at exactly 10 percent and flashes strictly after', () => {
   const state = fixture();
   const at30 = clocks(displayState(state, start + 330000));

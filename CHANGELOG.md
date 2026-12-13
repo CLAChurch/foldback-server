@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.6 — Producer tools and timing fixes
+
+- Add **Tools** with connection checks for Planning Center, ProPresenter, and Grass Valley T2, plus a downloadable log of recent activity.
+- Add **Take over and advance** to start the next cached cue locally when Planning Center Live misses a transition.
+- Keep recorded Live durations from replacing planned lengths for finished cues in the running order.
+- Limit the pre-service **To end on time** clock to the scheduled start and show the scheduled finish and later planned time in **Timer diagnostics**.
+
 ## 0.6.5 — Slide control modes and update notices
 
 - Add a **Slide linking** tab when a Planning Center gathering and ProPresenter connection are selected. Link catalog slides or the active slide to running-order items and review link coverage in one place.

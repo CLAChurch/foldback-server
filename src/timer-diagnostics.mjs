@@ -19,17 +19,18 @@ export function timerDiagnostics(view, players) {
   const override = view.overrides[timing.item.id] ?? {};
   const player = override.source === 't2' ? players.t2 : players.propresenter;
   const finishVariance = Math.round((timing.projectedEnd - Date.parse(service.scheduledEnd)) / 1000);
+  const endOnTime = { scheduledEnd: service.scheduledEnd, laterSeconds: timing.laterSeconds };
   const source = service.localControl ? 'Local manual timing' : service.slideTriggered ? 'ProPresenter slide timing' : service.source === 'sample' ? 'Sample timing' : 'Planning Center Live';
   let detail = pcoStale && !service.localControl ? 'Using the last known Planning Center start.' : sync;
   if (timing.actualVideo) return {
-    source: player.name, detail: view.playback.playing ? 'Linked clip playing.' : 'Linked clip paused or cued.', finishVariance,
+    source: player.name, detail: view.playback.playing ? 'Linked clip playing.' : 'Linked clip paused or cued.', finishVariance, endOnTime,
   };
   if (timing.video) {
     if (override.source === 'estimate') detail = 'This item is set to estimate only.';
     else if (!override.mediaId) detail = 'No video clip is linked.';
     else if (!player.configured) detail = `Set up ${player.name} in Connections.`;
     else if (!pcoStale || service.localControl) detail = player.reason || 'Waiting for fresh linked playback timing.';
-    return { source: 'Running-order estimate', detail, finishVariance };
+    return { source: 'Running-order estimate', detail, finishVariance, endOnTime };
   }
-  return { source, detail, finishVariance };
+  return { source, detail, finishVariance, endOnTime };
 }

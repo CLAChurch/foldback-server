@@ -33,13 +33,20 @@ export function manualTakeover(store, now = Date.now) {
       if (control) conflict('Local control is already active.');
       if (service?.source !== 'pco' || service.id !== body.serviceId || service.timeId !== body.timeId ||
           service.status === 'complete' || !service.items.length) conflict('Select an active Planning Center gathering with a cached running order.');
-      if (pcoFresh(service, now())) conflict('Planning Center Live is connected. Advance the service there.');
+      const advance = Object.hasOwn(body, 'advanceFrom');
+      const index = service.items.findIndex(item => item.id === service.currentItemId);
+      const next = service.items[index + 1];
+      if (advance && (body.advanceFrom !== service.currentItemId || body.advanceTo !== next?.id || !next)) {
+        conflict('The current or next cue changed. Review the running order before taking over.');
+      }
+      if (!advance && pcoFresh(service, now())) conflict('Planning Center Live is connected. Advance the service there.');
       store.update(state => {
         const cached = structuredClone(serviceOnStage(state));
         delete cached.slideTriggered;
         cached.localControl = true;
         const item = cached.items.find(item => item.id === cached.currentItemId);
-        if (item) setCue(cached, item, cached.liveStart ?? new Date().toISOString(), 'live');
+        if (advance) setCue(cached, next, new Date().toISOString(), 'live');
+        else if (item) setCue(cached, item, cached.liveStart ?? new Date().toISOString(), 'live');
         else setCue(cached, null, null, 'waiting', 'Start the first item from the producer panel.');
         state.manualTakeover = { service: cached, revision: randomUUID() };
         state.slideStart = null;

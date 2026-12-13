@@ -42,3 +42,11 @@ html:has(.admin-body){scroll-behavior:auto}.admin-body{overflow:visible}
 #slide-linking:not([hidden]){display:grid;gap:16px}
 #slide-linking label{margin-top:12px}
 #slide-linking td{overflow-wrap:anywhere}
+#tools:not([hidden]){display:grid;gap:16px}
+.tools-connections{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.tools-connection{border:1px solid #41494c;border-radius:8px;padding:14px;overflow-wrap:anywhere}
+.tools-connection h3{font-size:1rem;margin:0 0 8px}
+.tools-connection button{display:block;margin-top:12px}
+.tools-log-scroll{max-height:32rem}
+.tools-log-scroll td:first-child{white-space:nowrap}
+.tools-log-scroll td:last-child{overflow-wrap:anywhere}

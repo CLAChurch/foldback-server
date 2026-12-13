@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { createApp, createDisplayHandler } from '../src/server.mjs';
 import { Store } from '../src/store.mjs';
 import { createUpdateMonitor } from '../src/updates.mjs';
+import { createToolsLog } from '../src/tools.mjs';
 import { activeStageMessage, clocks, preServiceCountdown, slideCueKey } from '../src/model.mjs';
 import { PcoFixture, SELECTION } from './fixtures/pco.mjs';
 
@@ -56,6 +57,44 @@ test('first setup, password protection, CSRF rejection, logout and login', async
   assert.equal((await send('/api/auth/login', { password: 'wrong' })).status, 401);
   const login = await send('/api/auth/login', { password: 'sample test password 123' });
   assert.equal(login.status, 200); assert.match(login.cookie, /HttpOnly/); assert.match(login.cookie, /SameSite=Strict/);
+});
+
+test('Tools reports connection checks and saves a private activity log', async t => {
+  const fixture = new PcoFixture();
+  let reachable = true;
+  const { send, auth, directory } = await setup(t, {
+    pcoAutomatic: false, pcoFetch: (url, options) => {
+      assert.equal(options.method, 'GET');
+      return fixture.fetch(url, options);
+    },
+    proPresenterFetch: async () => {
+      if (!reachable) throw new Error('private-upstream-diagnostic');
+      return Response.json({ api_version: 'v1' });
+    },
+  });
+  assert.equal((await send('/api/tools')).status, 401);
+  assert.equal((await send('/api/tools/check', { source: 'pco' })).status, 401);
+  const cookie = await auth();
+  const post = (path, body) => send('/api/' + path, body, cookie);
+  assert.equal((await post('tools/check', { source: 'unknown' })).status, 400);
+  await post('pco/save', { method: 'pat', clientId: 'test-id', clientSecret: 'fixture-private-secret', contactEmail: 'test@example.org' });
+  await post('propresenter/settings', { host: '172.16.50.30', port: 50001 });
+  const before = readFileSync(join(directory, 'state.json'), 'utf8');
+  assert.equal((await post('tools/check', { source: 'pco' })).status, 200);
+  assert.equal((await post('tools/check', { source: 'propresenter' })).status, 200);
+  reachable = false;
+  assert.equal((await post('tools/check', { source: 'propresenter' })).status, 502);
+  assert.equal(readFileSync(join(directory, 'state.json'), 'utf8'), before);
+  const snapshot = (await send('/api/tools', undefined, cookie)).body;
+  assert.deepEqual(snapshot.connections.map(row => row.status), ['Last check passed', 'Last check failed', 'Not configured']);
+  assert.equal(snapshot.logs[0].source, 'ProPresenter');
+  assert.equal(snapshot.logs[0].level, 'warning');
+  assert.ok(snapshot.logs.some(log => log.source === 'Server'));
+  assert.doesNotMatch(JSON.stringify(snapshot), /fixture-private-secret|private-upstream-diagnostic/);
+  assert.deepEqual(createToolsLog(directory).entries(), snapshot.logs);
+  assert.equal(statSync(join(directory, 'tools-log.json')).mode & 0o777, 0o600);
+  await post('propresenter/settings', { host: '', port: 50001 });
+  assert.equal((await send('/api/tools', undefined, cookie)).body.connections[1].status, 'Not configured');
 });
 
 test('authenticated producers can check for published application updates and read their release notes', async t => {
@@ -959,7 +998,7 @@ test('loopback kiosk listener serves display data but no admin or credential rou
   assert.equal((await fetch(origin + '/display')).status, 200);
   assert.equal((await fetch(origin + '/api/display')).status, 200);
   assert.equal((await fetch(origin + '/api/pairing')).status, 200);
-  for (const path of ['/admin', '/api/admin', '/api/producer/events', '/api/auth/status', '/ca.crt', '/auth/pco/callback', '/data/state.json']) {
+  for (const path of ['/admin', '/api/admin', '/api/tools', '/api/producer/events', '/api/auth/status', '/ca.crt', '/auth/pco/callback', '/data/state.json']) {
     assert.equal((await fetch(origin + path)).status, 404);
   }
   assert.equal((await fetch(origin + '/api/auth/setup', { method: 'POST', body: '{}' })).status, 404);
@@ -1045,6 +1084,15 @@ test('local takeover preserves the cached cue, survives restart, and confirms a 
   assert.equal(returned.body.view.service.localControl, undefined);
   assert.equal(returned.body.view.service.currentItemId, '4');
   assert.equal(returned.body.view.service.liveStart, new Date(fixture.now).toISOString());
+  fixture.advance('301', fixture.now);
+  await app.live.poll();
+  assert.equal((await post('manual/start', { ...selection, advanceFrom: '2', advanceTo: '3' })).status, 409);
+  assert.equal((await post('manual/start', { ...selection, advanceFrom: '1', advanceTo: '3' })).status, 409);
+  const quick = await post('manual/start', { ...selection, advanceFrom: '1', advanceTo: '2' });
+  assert.equal(quick.status, 200);
+  assert.equal(quick.body.view.service.localControl, true);
+  assert.equal(quick.body.view.service.currentItemId, '2');
+  assert.equal(fixture.current, '301');
   assert.ok(fixture.calls.every(call => call.options.method === 'GET'));
 });
 

@@ -177,9 +177,19 @@ export function clocks(view, now = view.serverTime) {
   const actualRemaining = linkedVideoRemaining(view, item.id, now);
   const actual = actualRemaining !== null;
   const remaining = actual ? actualRemaining : (override.video ? Math.max(0, plannedRemaining) : plannedRemaining);
-  const available = (Date.parse(service.scheduledEnd) - now) / 1000 - laterSeconds;
+  let available = (Date.parse(service.scheduledEnd) - now) / 1000 - laterSeconds;
+  const scheduledStart = Date.parse(service.scheduledStart);
+  if (service.source === 'pco' && Number.isFinite(scheduledStart)) {
+    const preServiceIds = service.preServiceCue?.itemIds ?? [service.preServiceCue?.itemId];
+    if (preServiceIds.includes(item.id)) {
+      const laterPreService = service.items.slice(index + 1).reduce((sum, cue) => sum + (preServiceIds.includes(cue.id) ? cue.duration : 0), 0);
+      available = Math.min(available, item.duration, (scheduledStart - now) / 1000 - laterPreService);
+    } else if (now < scheduledStart) {
+      available -= (scheduledStart - now) / 1000;
+    }
+  }
   return {
-    item, next: service.items[index + 1] ?? null, remaining, available,
+    item, next: service.items[index + 1] ?? null, remaining, available, laterSeconds,
     label: override.video ? (actual ? 'Video remaining' : 'Video estimate') : 'Item time left',
     actualVideo: Boolean(actual), video: override.video, over: !override.video && plannedRemaining < 0,
     flash: !override.video && plannedRemaining < -(item.duration * 0.1),

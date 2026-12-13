@@ -146,7 +146,7 @@ export function createUpdateCheck(installedVersion, fetchImpl = fetch) {
   };
 }
 
-export function createUpdateMonitor(checkRelease, { directory, installedVersion, onChange, now = Date.now, schedule = setTimeout }) {
+export function createUpdateMonitor(checkRelease, { directory, installedVersion, onChange, onScheduledError, now = Date.now, schedule = setTimeout }) {
   const path = join(directory, 'update-availability.json');
   let result = null;
   let saved = '';
@@ -191,7 +191,10 @@ export function createUpdateMonitor(checkRelease, { directory, installedVersion,
       if (closed) return;
       scheduleNext();
       try { await check(); }
-      catch (error) { console.warn('Scheduled update check failed:', error.message); }
+      catch (error) {
+        console.warn('Scheduled update check failed:', error.message);
+        if (!closed) onScheduledError?.();
+      }
     }, untilTwo > 0 ? untilTwo : untilTwo + day);
     timer.unref();
   }
