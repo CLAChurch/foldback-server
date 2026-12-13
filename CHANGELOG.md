@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.8 — Planned service finish
+
+- Base **To end on time** on the selected PCO gathering’s scheduled start and the planned lengths of included service items.
+- Budget pre-service items against the scheduled start and show the timer’s target in **Timer diagnostics**.
+
 ## 0.6.7 — Planning Center duration recovery
 
 - Keep Planning Center Live in sync when an individual cue has an unusable duration.

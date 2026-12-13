@@ -163,6 +163,23 @@ export function preServiceCountdown(view, now = view.serverTime) {
   return { item, startsAt, remaining: Math.max(0, (startsAt - now) / 1000) };
 }
 
+const preServiceIds = service => new Set(service.preServiceCue?.itemIds ?? [service.preServiceCue?.itemId]);
+const plannedSeconds = items => items.some(item => item.durationUnavailable) ? null
+  : items.reduce((sum, item) => sum + item.duration, 0);
+
+export function serviceFinishTarget(service) {
+  if (!service) return null;
+  if (service.source !== 'pco') {
+    const end = Date.parse(service.scheduledEnd);
+    return Number.isFinite(end) ? end : null;
+  }
+  const start = Date.parse(service.scheduledStart);
+  if (!Number.isFinite(start)) return null;
+  const pre = preServiceIds(service);
+  const length = plannedSeconds(service.items.filter(item => !pre.has(item.id)));
+  return length === null ? null : start + length * 1000;
+}
+
 export function clocks(view, now = view.serverTime) {
   const service = view.service;
   if (!service) return null;
@@ -173,24 +190,32 @@ export function clocks(view, now = view.serverTime) {
   const elapsed = Math.max(0, (now - started) / 1000);
   const plannedRemaining = item.durationUnavailable ? null : item.duration - elapsed;
   const later = service.items.slice(index + 1);
-  const laterSeconds = later.some(next => next.durationUnavailable) ? null : later.reduce((sum, next) => sum + next.duration, 0);
+  const laterSeconds = plannedSeconds(later);
   const override = view.overrides[item.id] ?? { video: false };
   const actualRemaining = linkedVideoRemaining(view, item.id, now);
   const actual = actualRemaining !== null;
   const remaining = actual ? actualRemaining : (override.video && plannedRemaining !== null ? Math.max(0, plannedRemaining) : plannedRemaining);
-  let available = laterSeconds === null ? null : (Date.parse(service.scheduledEnd) - now) / 1000 - laterSeconds;
+  const finishTarget = serviceFinishTarget(service);
+  let available = finishTarget === null || laterSeconds === null ? null : (finishTarget - now) / 1000 - laterSeconds;
+  let budgetTarget = finishTarget;
+  let budgetLaterSeconds = laterSeconds;
+  let preService = false;
   const scheduledStart = Date.parse(service.scheduledStart);
-  if (available !== null && service.source === 'pco' && Number.isFinite(scheduledStart)) {
-    const preServiceIds = service.preServiceCue?.itemIds ?? [service.preServiceCue?.itemId];
-    if (preServiceIds.includes(item.id)) {
-      const laterPreService = later.reduce((sum, cue) => sum + (preServiceIds.includes(cue.id) ? cue.duration : 0), 0);
-      available = Math.min(available, item.durationUnavailable ? Infinity : item.duration, (scheduledStart - now) / 1000 - laterPreService);
-    } else if (now < scheduledStart) {
+  if (service.source === 'pco' && Number.isFinite(scheduledStart)) {
+    const pre = preServiceIds(service);
+    if (pre.has(item.id)) {
+      preService = true;
+      budgetTarget = scheduledStart;
+      budgetLaterSeconds = plannedSeconds(later.filter(cue => pre.has(cue.id)));
+      available = budgetLaterSeconds === null ? null : (scheduledStart - now) / 1000 - budgetLaterSeconds;
+      if (available !== null && !item.durationUnavailable) available = Math.min(available, item.duration);
+    } else if (available !== null && now < scheduledStart) {
       available -= (scheduledStart - now) / 1000;
     }
   }
   return {
-    item, next: service.items[index + 1] ?? null, remaining, available, laterSeconds,
+    item, next: service.items[index + 1] ?? null, remaining, available, laterSeconds, finishTarget,
+    preService, budgetTarget, budgetLaterSeconds,
     label: remaining === null ? 'Item length unavailable' : override.video ? (actual ? 'Video remaining' : 'Video estimate') : 'Item time left',
     actualVideo: Boolean(actual), video: override.video, over: !override.video && plannedRemaining < 0,
     flash: !override.video && plannedRemaining < -(item.duration * 0.1),

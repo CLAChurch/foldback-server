@@ -26,8 +26,8 @@ test('early PCO items cannot borrow idle time from before their allotted start',
   service.source = 'pco';
   service.scheduledStart = new Date(start).toISOString();
   service.liveStart = new Date(early).toISOString();
-  assert.equal(clocks(displayState(state, early)).available, 180);
-  assert.equal(clocks(displayState(state, start + 1000)).available, 179);
+  assert.equal(clocks(displayState(state, early)).available, 300);
+  assert.equal(clocks(displayState(state, start + 1000)).available, 299);
 
   service.scheduledEnd = new Date(start + 30 * 60000).toISOString();
   service.items.unshift({ id: 'countdown', title: 'Countdown', duration: 300 });
@@ -39,6 +39,22 @@ test('early PCO items cannot borrow idle time from before their allotted start',
   service.items.splice(1, 0, { id: 'next-pre', title: 'Pre-service video', duration: 60 });
   service.preServiceCue.itemIds.push('next-pre');
   assert.equal(clocks(displayState(state, start - 125000)).available, 65);
+});
+test('PCO end-on-time uses the running order finish and excludes pre-service time', () => {
+  const state = fixture();
+  const scheduledStart = Date.parse('2026-12-13T17:00:00Z');
+  state.service = {
+    ...state.service,
+    source: 'pco', scheduledStart: new Date(scheduledStart).toISOString(),
+    scheduledEnd: '2026-12-13T18:10:29Z', preServiceCue: { itemIds: ['pre'] },
+    currentItemId: 'announcements', liveStart: '2026-12-13T17:25:47Z',
+    items: [{ id: 'pre', duration: 300 }, { id: 'opening', duration: 1620 },
+      { id: 'announcements', duration: 120 }, { id: 'remaining', duration: 2220 }],
+  };
+  const timing = clocks(displayState(state, Date.parse('2026-12-13T17:27:42Z')));
+  assert.equal(timing.finishTarget, Date.parse('2026-12-13T18:06:00Z'));
+  assert.equal(timing.available, 78);
+  assert.equal(timing.remaining, 5);
 });
 test('regular overrun stays steady at exactly 10 percent and flashes strictly after', () => {
   const state = fixture();

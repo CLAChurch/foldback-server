@@ -61,13 +61,13 @@ test('zero-filled item times restore planned lengths for the selected gathering 
   const timing = clocks(display);
   assert.equal(timing.remaining, 1148); // 19:08, as photographed.
   assert.equal(timing.next.duration, 180);
-  assert.equal(timing.available, 840);
+  assert.equal(timing.available, 480);
   assert.equal(timing.projectedEnd, NOW + 1388000);
 });
 
-test('10:42 clock example and later edits preserve the original start, video flags and playback', async t => {
+test('later plan edits move the planned finish while preserving the original cue start and playback', async t => {
   const state = await setup(t); const { fixture, store, sync } = state;
-  const first = clocks(view(state)); assert.equal(first.remaining, 300); assert.equal(first.available, 180); assert.equal(first.projectedEnd, Date.parse('2026-11-22T18:02:00Z'));
+  const first = clocks(view(state)); assert.equal(first.remaining, 300); assert.equal(first.available, -420); assert.equal(first.projectedEnd, Date.parse('2026-11-22T18:02:00Z'));
   store.update(state => { state.overrides[overrideKey(state.service.id,'1')] = { video:true, source:'estimate' }; state.playback = { marker:'preserve active context' }; });
   fixture.itemTimes.find(time => time.id === '302').attributes.length = 420;
   fixture.items[0].attributes.title = 'Renamed welcome';
@@ -77,7 +77,9 @@ test('10:42 clock example and later edits preserve the original start, video fla
   assert.equal(store.state.service.liveStart, new Date(NOW).toISOString());
   assert.equal(store.state.playback.marker, 'preserve active context');
   assert.equal(view(state).overrides['1'].video, true);
-  assert.equal(clocks(view(state)).available, 50); // 60 seconds at 10:42, minus ten elapsed.
+  const edited = clocks(view(state));
+  assert.equal(edited.finishTarget, first.finishTarget + 120000);
+  assert.equal(edited.available, -430);
   assert.equal(store.state.service.items[1].title, 'Renamed welcome');
 });
 
@@ -137,7 +139,7 @@ test('an invalid duration keeps the gathering live and reports fallback or unava
   fixture.advance('303', fixture.now);
   await sync.poll();
   assert.equal(clocks(view(state)).remaining, null);
-  assert.equal(clocks(view(state)).available, 623);
+  assert.equal(clocks(view(state)).available, null);
   selectedTime('3').length = 60;
   fixture.now += 10000;
   await sync.poll();

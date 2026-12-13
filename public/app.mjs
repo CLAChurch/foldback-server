@@ -1,6 +1,6 @@
 import { createStage } from '/stage.mjs';
 import { createRehearsal } from '/rehearsal.mjs';
-import { durationText, localTime, overrideKey, pcoFresh, updateProtection, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from '/lib/model.mjs';
+import { durationText, localTime, overrideKey, pcoFresh, serviceFinishTarget, updateProtection, STAGE_MESSAGE_LIMIT, STAGE_MESSAGE_MODES } from '/lib/model.mjs';
 import { renderPlanningCenter } from '/pco.mjs';
 import { createServicePicker } from '/service-picker.mjs';
 import { createProPresenterPicker } from '/propresenter.mjs';
@@ -609,9 +609,9 @@ function showTimerDiagnostics(details) {
   document.querySelector('#diagnostic-detail').textContent = details?.detail || '—';
   const variance = details?.finishVariance;
   const budget = details?.endOnTime;
-  document.querySelector('#diagnostic-budget').textContent = Number.isFinite(Date.parse(budget?.scheduledEnd))
-    ? `${localTime(Date.parse(budget.scheduledEnd), data.settings.timezone)} scheduled finish · ${budget.laterSeconds === null ? 'Later item lengths incomplete' : `${durationText(budget.laterSeconds)} planned after this item`}`
-    : '—';
+  document.querySelector('#diagnostic-budget').textContent = Number.isFinite(budget?.target)
+    ? `${localTime(budget.target, data.settings.timezone)} ${budget.label} · ${budget.laterSeconds === null ? 'Later item lengths incomplete' : `${durationText(budget.laterSeconds)} reserved for later items`}`
+    : budget ? 'Finish target unavailable' : '—';
   slideLinking?.updateStatus(details?.slideAdvance);
   document.querySelector('#diagnostic-finish').textContent = !Number.isFinite(variance) ? '—'
     : variance === 0 ? 'Projected on time'
@@ -703,7 +703,10 @@ function updateService() {
   rehearsal?.update(data);
   document.querySelector('#campus-name').textContent = data.settings.campus;
   document.querySelector('#service-title').textContent = data.service?.title || 'No service selected';
-  document.querySelector('#service-end').textContent = data.service ? `Scheduled finish ${localTime(Date.parse(data.service.scheduledEnd), data.settings.timezone)}` : 'Choose a Planning Center service, or try the sample below.';
+  const finishTarget = serviceFinishTarget(data.service);
+  document.querySelector('#service-end').textContent = finishTarget !== null
+    ? `${data.service.source === 'pco' ? 'Planned' : 'Scheduled'} finish ${localTime(finishTarget, data.settings.timezone)}`
+    : data.service ? 'Finish target unavailable' : 'Choose a Planning Center service, or try the sample below.';
   document.querySelector('#load-sample').textContent = data.service?.source === 'sample' ? 'Restart sample service' : 'Load sample service';
   document.querySelector('#load-sample').disabled = data.service?.source === 'pco';
   updateStatus(data.view);
