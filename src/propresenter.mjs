@@ -15,6 +15,9 @@ const CATALOG_LIMIT = 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const fail = (message, status) => Object.assign(new Error(message), { status });
 const slideText = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 100) : '';
+const uuid = value => typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : null;
+const presentationData = payload => payload && Object.hasOwn(payload, 'presentation') ? payload.presentation : payload;
+const deckId = deck => uuid(deck?.id?.uuid) ?? uuid(deck?.uuid);
 
 export function proPresenterAddress(host, port) {
   if (typeof host !== 'string' || !isIPv4(host) || !Number.isInteger(port) || port < 1 || port > 65535) return null;
@@ -213,37 +216,51 @@ export class ProPresenter {
     throw fail('This playlist is too large. Choose a smaller playlist or link the current video.', 502);
   }
 
-  async presentationSlides(address, presentationId) {
+  async playlistPresentations(address, playlistId) {
+    if (!uuid(playlistId)) throw fail('Choose a ProPresenter playlist.', 400);
     const signal = AbortSignal.any([this.stopped.signal, AbortSignal.timeout(CATALOG_MS)]);
+    const playlist = await this.catalog(address, LIBRARIES.presentation.items + playlistId, signal);
+    if (!Array.isArray(playlist?.items)) throw fail('Could not read the presentations in this playlist.', 502);
+    const choices = new Map();
+    for (const item of playlist.items) {
+      if (item?.type !== 'presentation' || item.is_hidden === true) continue;
+      const id = uuid(item.presentation_info?.presentation_uuid) ?? uuid(item.target_uuid);
+      if (id && !choices.has(id)) choices.set(id, { id, name: slideText(item.id?.name) || 'Presentation' });
+    }
+    return { choices: [...choices.values()] };
+  }
+
+  async presentationSlides(address, presentationId) {
+    if (!address) throw fail('Save the ProPresenter connection first.', 400);
+    if (presentationId !== undefined && !uuid(presentationId)) throw fail('Choose a valid ProPresenter presentation.', 400);
+    const signal = AbortSignal.any([this.stopped.signal, AbortSignal.timeout(CATALOG_MS)]);
+    let readFailed = false;
     const read = async path => {
       try { return await this.read(address, path, signal, CATALOG_LIMIT); }
-      catch { throw fail('Could not load the ProPresenter slides. Check the connection and refresh.', 502); }
+      catch { readFailed = true; return null; }
     };
-    if (!address) throw fail('Save the ProPresenter connection first.', 400);
-    const focused = presentationId === undefined ? await read('/v1/presentation/focused') : null;
-    const focus = focused?.presentation ?? focused;
-    const focusId = focus?.uuid || focus?.id?.uuid;
-    let active;
-    if (presentationId === undefined && !focusId) {
-      active = (await read('/v1/presentation/active'))?.presentation;
+    const focus = presentationId === undefined ? presentationData(await read('/v1/presentation/focused')) : null;
+    let id = uuid(presentationId) ?? deckId(focus);
+    let result = Array.isArray(focus?.groups) && id ? focus : null;
+    if (!result && id) {
+      const deck = presentationData(await read('/v1/presentation/' + id));
+      const returnedId = deck?.id?.uuid ?? deck?.uuid;
+      if (Array.isArray(deck?.groups) && (returnedId == null || uuid(returnedId) === id)) result = deck;
     }
-    const id = presentationId ?? (focusId || active?.id?.uuid);
-    if (typeof id !== 'string' || !UUID.test(id)) {
-      throw fail(presentationId === undefined ? 'Select a presentation in ProPresenter, then refresh slides.' : 'Choose a valid ProPresenter presentation.', presentationId === undefined ? 409 : 400);
+    if (!result) {
+      const active = presentationData(await read('/v1/presentation/active'));
+      const activeId = deckId(active);
+      if (activeId && (!id || id === activeId) && Array.isArray(active.groups)) {
+        id = activeId;
+        result = active;
+      }
     }
-    const payload = active ?? await read('/v1/presentation/' + id);
-    let result = payload?.presentation ?? payload;
-    if (result === null) {
-      const current = (await read('/v1/presentation/active'))?.presentation;
-      if (typeof current?.id?.uuid === 'string' && current.id.uuid.toLowerCase() === id.toLowerCase()) result = current;
-    }
-    if (!Array.isArray(result?.groups) || (result.id?.uuid && String(result.id.uuid).toLowerCase() !== id.toLowerCase())) {
-      throw fail('ProPresenter did not return the selected presentation’s slides.', 502);
-    }
+    if (!result && !id && !readFailed) throw fail('Choose a presentation from a playlist or select one in ProPresenter.', 409);
+    if (!result) throw fail('Could not load the selected presentation’s slides. Check the connection or use Link active slide.', 502);
     const choices = result.groups.flatMap(group => Array.isArray(group?.slides)
       ? group.slides.map(slide => ({ slide, group: slideText(group.name) })) : []);
     return {
-      presentationId: id.toLowerCase(),
+      presentationId: id,
       name: slideText(result.id?.name || result.name || focus?.name || focus?.id?.name) || 'Presentation',
       choices: choices.flatMap(({ slide, group }, index) => {
         if (!slide || slide.enabled === false) return [];

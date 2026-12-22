@@ -27,13 +27,18 @@ export function createSlideLinking(section, { request, changed, showTab, toast }
     </section>
     <form class="panel" id="slide-link-form" aria-labelledby="slide-links-heading">
       <h2 id="slide-links-heading">Link a slide</h2>
-      <p class="hint">Select a presentation in ProPresenter and load its slides, or link the slide already on the presentation layer.</p>
+      <p class="hint">Browse presentation playlists, load the presentation selected in ProPresenter, or link the slide currently on the presentation layer.</p>
+      <div class="slide-advance-fields">
+        <label>ProPresenter playlist<select name="playlist"></select></label>
+        <label>Presentation<select name="presentation"></select></label>
+      </div>
       <div class="slide-advance-fields">
         <label>PCO running-order item<select name="itemId"></select></label>
         <label>ProPresenter slide<select name="slide"></select></label>
       </div>
       <p class="hint" id="slide-picker-status" role="status"></p>
       <div class="pco-actions">
+        <button type="button" id="slide-browse">Browse playlists</button>
         <button type="button" id="slide-refresh">Load slides</button>
         <button type="submit" id="slide-save">Save slide link</button>
         <button type="button" id="slide-link-active">Link active slide</button>
@@ -50,11 +55,12 @@ export function createSlideLinking(section, { request, changed, showTab, toast }
     </section>`;
   const find = id => section.querySelector('#' + id);
   const form = find('slide-link-form');
-  const { itemId, slide } = form.elements;
+  const { itemId, playlist, presentation, slide } = form.elements;
   const mode = find('slide-mode');
   const arm = find('slide-arm');
   const disarm = find('slide-disarm');
   const refresh = find('slide-refresh');
+  const browse = find('slide-browse');
   const save = find('slide-save');
   const linkActive = find('slide-link-active');
   const unlink = find('slide-unlink');
@@ -66,6 +72,9 @@ export function createSlideLinking(section, { request, changed, showTab, toast }
   let linked = 0;
   const choice = () => catalog?.choices.find(row => String(row.index) === slide.value);
   const selection = () => ({ serviceId: data.service.id, timeId: data.service.timeId });
+  function setOptions(select, placeholder, choices = []) {
+    select.replaceChildren(new Option(placeholder, ''), ...choices.map(row => new Option(row.name, row.id)));
+  }
 
   function setCatalog(value) {
     catalog = value;
@@ -89,7 +98,10 @@ export function createSlideLinking(section, { request, changed, showTab, toast }
     disarm.hidden = !advance?.armed;
     disarm.disabled = busy;
     itemId.disabled = !editable || !items.length;
-    refresh.disabled = linkActive.disabled = !editable || !itemId.value;
+    browse.disabled = linkActive.disabled = !editable || !itemId.value;
+    playlist.disabled = !editable || playlist.options.length < 2;
+    presentation.disabled = !editable || !playlist.value || presentation.options.length < 2;
+    refresh.disabled = !editable || !itemId.value || Boolean(playlist.value && !presentation.value);
     slide.disabled = !editable || !catalog?.choices.length;
     save.disabled = !editable || !itemId.value || !selected;
     const link = data?.slideLinks?.[itemId.value];
@@ -119,18 +131,51 @@ export function createSlideLinking(section, { request, changed, showTab, toast }
   }
 
   mode.onchange = itemId.onchange = slide.onchange = render;
-  refresh.onclick = () => {
+  function loadCatalog(path, body, message, apply) {
     const current = context;
     setCatalog(null);
-    catalogStatus = 'Loading ProPresenter slides…';
+    catalogStatus = message;
     void run(async () => {
       try {
-        const value = await request('/api/propresenter/slides', {});
-        if (context === current) setCatalog(value);
-      } finally {
-        if (context === current) catalogStatus = '';
+        const value = await request(path, body);
+        if (context === current) {
+          catalogStatus = '';
+          apply(value);
+        }
+      } catch (error) {
+        if (context === current) catalogStatus = error.message;
       }
     });
+  }
+  browse.onclick = () => {
+    setOptions(playlist, 'Use selection in ProPresenter');
+    setOptions(presentation, 'Choose a presentation');
+    loadCatalog('/api/propresenter/slide-playlists', {}, 'Loading presentation playlists…', ({ choices, unavailable }) => {
+      setOptions(playlist, 'Use selection in ProPresenter', choices);
+      if (!choices.length) catalogStatus = unavailable?.length
+        ? 'Could not read presentation playlists. Check the ProPresenter connection.'
+        : 'ProPresenter returned no presentation playlists.';
+    });
+  };
+  playlist.onchange = () => {
+    setCatalog(null);
+    setOptions(presentation, 'Choose a presentation');
+    catalogStatus = '';
+    if (playlist.value) {
+      loadCatalog('/api/propresenter/slide-presentations', { playlistId: playlist.value }, 'Loading presentations…', ({ choices }) => {
+        setOptions(presentation, 'Choose a presentation', choices);
+        if (!choices.length) catalogStatus = 'This playlist has no presentations available for slide linking.';
+      });
+    } else render();
+  };
+  presentation.onchange = () => {
+    setCatalog(null);
+    catalogStatus = '';
+    render();
+  };
+  refresh.onclick = () => {
+    loadCatalog('/api/propresenter/slides', { presentationId: presentation.value || undefined },
+      'Loading ProPresenter slides…', setCatalog);
   };
   const setLink = (operation, extra = {}) => run(() => request('/api/propresenter/slide/' + operation,
     { ...selection(), itemId: itemId.value, ...extra }));
@@ -177,6 +222,8 @@ export function createSlideLinking(section, { request, changed, showTab, toast }
       orderKey = '';
       mode.value = 'pco';
       setCatalog(null);
+      setOptions(playlist, 'Use selection in ProPresenter');
+      setOptions(presentation, 'Choose a presentation');
       catalogStatus = '';
     }
     if (!visible) return;

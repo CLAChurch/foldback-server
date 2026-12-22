@@ -2,7 +2,7 @@
 
 A self-hosted stage display and password-protected control panel for churches. One small Linux server runs at each campus, serving the local network and an optional directly connected TV. The display follows a fixed, readable 1920 × 1080 layout with Now, Next, notes, and four service clocks.
 
-**Current app prerelease is v0.6.8.** It calculates the Planning Center end-on-time target from the planned running order. The remaining work before beta is to run the release through a full gathering on campus hardware.
+**Current app prerelease is v0.6.9.** It adds a ProPresenter playlist browser for linking slides to Planning Center cues. The remaining work before beta is to run the release through a full gathering on campus hardware.
 
 [Releases and downloads](https://github.com/CLAChurch/foldback-server/releases) · [Update and rollback guide](docs/UPDATES.md) · [Roadmap](docs/NEXT.md) · [Corporate Codex handoff](docs/CORPORATE-HANDOFF.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -31,7 +31,7 @@ The server works independently of the Mac or Windows machine running ProPresente
 
 ## Releases
 
-The v0.6.8 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.8 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.8 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.8) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
+The v0.6.9 prerelease provides an app update for existing appliances. For a fresh installation, use the v0.6.2 Debian 13 amd64 ISO and then install the v0.6.9 update. The v0.5.1–v0.5.9 tags mark source milestones. The historical 0.2.0 installer is archived with the 0.3.0 release. [v0.6.9 app update](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.9) · [v0.6.2 installer](https://github.com/CLAChurch/foldback-server/releases/tag/v0.6.2) · [Update and bootstrap instructions](docs/UPDATES.md)
 
 The tag workflow stages the application update in a GitHub draft. For releases that include an installer, maintainers validate the matching ISO and attach it with sources, checksums and notices before publishing.
 
@@ -81,7 +81,7 @@ On an appliance with the updater installed:
 
 ```sh
 sudo foldback-update --repository CLAChurch/foldback-server --check
-sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.8
+sudo foldback-update --repository CLAChurch/foldback-server --install v0.6.9
 sudo foldback-update --rollback
 ```
 
@@ -149,7 +149,7 @@ Open **Rehearsal** in the producer menu. Choose **Load selected gathering** to c
 
 ## Link ProPresenter slides
 
-**Slide linking** appears in the producer menu after you select a Planning Center gathering and save the ProPresenter connection. Choose a PCO item and a slide from the focused ProPresenter presentation, then select **Save slide link**. Use **Load slides** after switching presentations. **Link active slide** captures the slide currently on the presentation layer. If the catalog omits a slide ID, put the selected slide on the presentation layer so Foldback can verify it. The running-order table shows which items have links.
+**Slide linking** appears in the producer menu after you select a Planning Center gathering and save the ProPresenter connection. Choose a PCO item, then use **Browse playlists** to select a presentation playlist and presentation. Select **Load slides**, choose the slide, and select **Save slide link**. You can also load the presentation currently selected in ProPresenter. **Link active slide** captures the slide currently on the presentation layer. If the catalog omits a slide ID, put the selected slide on the presentation layer so Foldback can verify it. The running-order table shows which items have links.
 
 - **PCO Live control** leaves all advancement to the producer. Existing links can still start a local Foldback timer when their PCO item is current.
 - **Hybrid control** lets the producer run the order in PCO Live and assign slide-driven transitions at selected points.

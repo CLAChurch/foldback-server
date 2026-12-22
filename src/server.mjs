@@ -537,12 +537,18 @@ export function createApp({ directory = process.env.FOLDBACK_DATA_DIR || join(ro
       } else if (path === '/api/grass-valley-t2/test') {
         await checkConnection('grass-valley-t2');
         return json(response, { ok: true });
-      } else if (path === '/api/propresenter/slides') {
+      } else if (['/api/propresenter/slides', '/api/propresenter/slide-playlists', '/api/propresenter/slide-presentations'].includes(path)) {
         const address = propresenter.address();
-        const { choices, ...presentation } = await propresenter.presentationSlides(address);
+        let result;
+        if (path.endsWith('/slide-playlists')) result = await propresenter.playlists(address, 'presentation');
+        else if (path.endsWith('/slide-presentations')) result = await propresenter.playlistPresentations(address, body.playlistId);
+        else {
+          const { choices, ...presentation } = await propresenter.presentationSlides(address, body.presentationId);
+          result = { ...presentation, choices: choices.map(({ text, ...choice }) => choice) };
+        }
         if (!sessions.valid(request)) fail(401, 'Please log in.');
         if (address !== propresenter.address()) fail(409, 'The ProPresenter connection changed. Refresh slides.');
-        return json(response, { ...presentation, choices: choices.map(({ text, ...choice }) => choice) });
+        return json(response, result);
       } else if (path === '/api/propresenter/slide/link' || path === '/api/propresenter/slide/unlink') {
         const selected = () => {
           const service = serviceOnStage(store.state);

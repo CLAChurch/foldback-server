@@ -1099,12 +1099,15 @@ test('local takeover preserves the cached cue, survives restart, and confirms a 
 
 test('links a stable active ProPresenter slide to an item without changing its timer', async t => {
   const presentation = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5a';
+  const playlist = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5c';
+  const entry = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5d';
   const slide = '1c43092a-b254-45f0-8f8a-9a8fee26f4de';
   let unstable = false;
   let reads = 0;
   let catalogText = 'Good morning';
   let byIdMissing = false;
   let focused = true;
+  let focusFails = false;
   let activePresentationId = presentation;
   const { send, auth, directory } = await setup(t, { proPresenterFetch: async (url, options) => {
     assert.equal(options.method, 'GET');
@@ -1112,7 +1115,15 @@ test('links a stable active ProPresenter slide to an item without changing its t
     const deck = { id: { uuid: activePresentationId, name: 'Welcome slides' }, groups: [
       { name: 'Intro', slides: [{ enabled: false }, null, { text: catalogText }] },
     ] };
-    if (path === '/v1/presentation/focused') return Response.json(focused ? { uuid: presentation } : null);
+    if (path === '/v1/playlists') return Response.json([{ id: { uuid: playlist, name: 'Sunday' }, type: 'playlist' }]);
+    if (path === '/v1/playlist/focused') return Response.json(null);
+    if (path === '/v1/playlist/' + playlist) return Response.json({ items: [
+      { type: 'presentation', id: { uuid: entry, name: 'Welcome slides' }, presentation_info: { presentation_uuid: presentation.toUpperCase() } },
+      { type: 'media', id: { uuid: entry, name: 'Video' }, target_uuid: entry },
+    ] });
+    if (path === '/v1/presentation/focused') {
+      return focusFails ? new Response(null, { status: 500 }) : Response.json(focused ? { uuid: presentation } : null);
+    }
     if (path === '/v1/presentation/active') return Response.json({ presentation: deck });
     if (path === `/v1/presentation/${presentation}`) return byIdMissing
       ? new Response(null, { status: 404 }) : Response.json({ presentation: deck });
@@ -1129,12 +1140,21 @@ test('links a stable active ProPresenter slide to an item without changing its t
   const item = { serviceId: service.id, timeId: service.timeId, itemId: 'welcome' };
   assert.equal((await send('/api/propresenter/slide/link', item)).status, 401);
   assert.equal((await send('/api/propresenter/slides', {})).status, 401);
+  assert.equal((await send('/api/propresenter/slide-playlists', {})).status, 401);
+  assert.equal((await post('propresenter/slide-playlists', {})).body.choices[0].id, playlist);
+  assert.deepEqual((await post('propresenter/slide-presentations', { playlistId: playlist })).body.choices,
+    [{ id: presentation, name: 'Welcome slides' }]);
+  assert.equal((await post('propresenter/slide-presentations', { playlistId: 'active/trigger' })).status, 400);
   const catalog = (await post('propresenter/slides', {})).body;
   assert.equal(catalog.presentationId, presentation);
   assert.deepEqual(catalog.choices.map(({ index, slideId, label }) => ({ index, slideId, label })), [
     { index: 2, slideId: null, label: 'Good morning' },
   ]);
   const choice = { ...catalog.choices[0], presentationId: presentation };
+  focusFails = true;
+  assert.equal((await post('propresenter/slides', { presentationId: presentation })).body.presentationId, presentation);
+  assert.deepEqual((await post('propresenter/slides', {})).body, catalog);
+  focusFails = false;
   byIdMissing = true;
   assert.deepEqual((await post('propresenter/slides', {})).body, catalog);
   activePresentationId = '942c3fc3-c4b2-44f7-a55d-4cc913bb8a5b';

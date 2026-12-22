@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.9 — ProPresenter slide picker
+
+- Browse ProPresenter presentation playlists and choose the presentation whose slides you want to link to Planning Center items.
+- Load the active presentation’s slides when the focused presentation endpoint is unavailable and the active deck can be verified.
+
 ## 0.6.8 — Planned service finish
 
 - Base **To end on time** on the selected PCO gathering’s scheduled start and the planned lengths of included service items.
